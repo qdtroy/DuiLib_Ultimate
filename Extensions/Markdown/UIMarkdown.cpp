@@ -59,11 +59,22 @@ void CMarkdownUI::DoInit() {
  * @return 解析成功时为真，失败保留原文。
  */
 bool CMarkdownUI::SetMarkdown(const std::wstring& source) {
-    if (!Markdown::Parse(source, document_)) return false;
+    Markdown::Document document;
+    if (!Markdown::Parse(source, document)) return false;
+    SetParsedDocument(std::move(document));
+    return true;
+}
+
+/**
+ * @brief 将后台准备的段落和样式区间移入控件，重置选区与滚动位置。
+ *
+ * @param document 已完成解析的文档。
+ */
+void CMarkdownUI::SetParsedDocument(Markdown::Document document) {
+    document_ = std::move(document);
     pressed_ = -1;
     RefreshImages();
     if (m_pTwh) { SetSel(0, 0); HomeUp(); }
-    return true;
 }
 
 /**

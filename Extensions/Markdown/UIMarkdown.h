@@ -38,6 +38,13 @@ public:
     bool SetMarkdown(const std::wstring& source);
 
     /**
+     * @brief 在控件所属线程接收已在后台解析的文档，仅执行排版和显示。
+     *
+     * @param document 已通过解析校验的只读排版模型。
+     */
+    void SetParsedDocument(Markdown::Document document);
+
+    /**
      * @brief 通过通用文本入口更新 Markdown 排版模型。
      *
      * @param text Markdown 原文，空指针表示清空。

@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [示例与效果截图](../../../Demos/MarkdownDemo/README.md)
 
-可选的 Windows Unicode 只读控件。MD4C 生成 UTF-16 文档和样式区间，单个 DuiLib RichEdit 保持原生选区、复制和滚动，GDI+ 绘制宿主图片、引用和代码底色。示例在 [MarkdownDemo](../../../Demos/MarkdownDemo)，包含一份[可加载的样式表](../../../Demos/MarkdownDemo/theme.json)。
+适用于 Windows Unicode 和 ANSI 工程的只读 Markdown 控件。MD4C 生成 UTF-16 文档和样式区间，单个 DuiLib RichEdit 保持原生选区、复制和滚动，GDI+ 绘制宿主图片、引用和代码底色。示例在 [MarkdownDemo](../../../Demos/MarkdownDemo)，包含一份[可加载的样式表](../../../Demos/MarkdownDemo/theme.json)。
 
 ## 构建示例
 
@@ -18,27 +18,23 @@ ctest --test-dir $build -C Release --output-on-failure
 & "$build/Release/MarkdownDemo.exe"
 ```
 
-Win32 使用不同的构建目录并改为 `-A Win32`。Debug 同时替换两处配置名。对照组配置 `-DMARKDOWN_ENABLED=OFF` 只构建原始 DuiLib 静态库。示例不依赖原仓库的预编译 DLL 或 CEF。运行时需要相应架构的 MSVC 运行库及 Windows RichEdit。菜单可切换 A、B、加载 JSON 或恢复默认。链接只显示宿主收到的标识。
+Win32 使用不同的构建目录并改为 `-A Win32`。Debug 同时替换两处配置名。对照组配置 `-DDUILIB_USE_MARKDOWN=OFF` 构建关闭控件的静态库与工厂测试。示例不依赖原仓库的预编译 DLL 或 CEF。运行时需要相应架构的 MSVC 运行库及 Windows RichEdit。菜单可切换 A、B、加载 JSON 或恢复默认。链接只显示宿主收到的标识。
 
 ## 接入现有项目
 
-本控件作为可选源码组件编译到 Unicode 宿主。仅包含 `UIlib.h` 不会注册 `<Markdown>`。原工程、全局工厂和 DuiLib DLL 导出保持不变。使用 v100 已提供的 lambda、`std::function`、`std::shared_ptr` 和 `std::array`，不要求开启新版 C++ 标准。
+Unicode 与 ANSI 工程均**默认开启**。请同步重建库和宿主，保持平台、运行库、字符集、静态或动态链接配置以及开关一致。开启时 DLL 增加导出，避免按序号绑定。升级时移除旧版扩展源码、手工注册和重复的 MD4C 编译项。
 
-若从早期的 `Extensions/Markdown` 示例迁移，移除旧的编译项并更新包含路径。MD4C 位于 `3rd/md4c`，只编译一份，并确保使用 UTF-16。不要同时导入属性表和手动添加相同源文件。
+- Visual Studio 直接编译 DuiLib/DuiLib.vcxproj。关闭时给 MSBuild 传入 `/p:DuiLibUseMarkdown=false`，宿主同时定义 `DUILIB_USE_MARKDOWN=0`。也可在宿主的工程设置之后、源文件列表之前导入 [Markdown.props](Markdown.props)，并传入相同的属性。属性表负责设置宏，库工程负责选择源文件。
+- CMake 通过 `-DDUILIB_USE_MARKDOWN=OFF` 关闭。DuiLib 目标自动传递宏。自建目标可包含 [Markdown.cmake](Markdown.cmake)，调用 `duilib_configure_markdown(my_target "${dui}")`，其中 dui 为 DuiLib 目录的绝对路径。若已扫描 Control 目录，先排除 UIMarkdown.cpp。
+- 手工编译时加入 Control/UIMarkdown.cpp、Control/Markdown 下的 MarkdownParser.cpp 和 MarkdownStyle.cpp、3rd/md4c/md4c.c。把 3rd 加入包含路径，给解析器和 md4c.c 单独定义 `MD4C_USE_UTF16` 和 `md_parse=duilib_md4c_parse_utf16`。MD4C 使用 C 编译，不使用 C++ 预编译头。链接 GDI+。关闭时排除这四个源文件并将宏设为 0。发布时保留 [MD4C 许可](../../../3rd/md4c/LICENSE.md) 和 [DuiLib 许可](../../../LICENSE)。
 
-已有目标应公开 DuiLib 头文件搜索路径（可直接包含 UIlib.h）和一致的 Unicode、静态或动态链接定义。CMake 工程需启用 C 与 C++。控件放在 DuiLib/Control/Markdown 子目录，原有工程只扫描 Control 目录的直属源文件，因此默认构建保持不变。
+包含 `UIlib.h` 后即可用全局工厂创建控件，见 [Sample.h](../../../Demos/MarkdownDemo/Sample.h)。在界面线程操作控件。后台可调用 `Markdown::Parse`，成功后将原始解析结果交给界面线程调用 `view->SetParsedDocument(std::move(document))`。
 
-```cmake
-set(MARKDOWN_DUILIB_TARGET my_duilib)
-add_subdirectory(DuiLib/Control/Markdown)
-target_link_libraries(my_app PRIVATE duilib_markdown)
-```
+### 多语言与本地字体
 
-使用 MSBuild 时，在宿主工程导入 Microsoft.Cpp.targets 前导入 [Markdown.props](Markdown.props)，路径按工程位置调整。此方式已包含 MD4C，无需重复添加源文件。
+ANSI 工程显示多语言正文也用宽字符串 `SetMarkdown`。通过 SetText 和 XML 属性传递的 TCHAR 文本受当前代码页限制。ANSI 下仅 Markdown 优先加载 Msftedit。常用 emoji 和韩文分别使用 Segoe UI Emoji 和 Malgun Gothic 回退。实际显示取决于系统字体和 RichEdit 版本，可能为单色，复杂组合与彩色表情无法保证。
 
-手动集成时将 DuiLib/Control/Markdown 和 3rd 加入头文件搜索路径，编译控件目录下三个 .cpp 文件和 3rd/md4c/md4c.c。给 MarkdownParser.cpp 与 md4c.c 同时定义 MD4C_USE_UTF16，C 文件不使用 C++ 预编译头，链接 gdiplus。发布时保留 [MD4C 许可](../../../3rd/md4c/LICENSE.md) 和 [DuiLib 许可](../../../LICENSE)。
-
-包含 `UIMarkdown.h`，在首次创建 XML 界面前使用 `using namespace DuiLib;` 和 `REGIST_DUICONTROL(CMarkdownUI)` 注册一次，见 [Sample.h](../../../Demos/MarkdownDemo/Sample.h)。将控件放在布局内，在界面线程操作控件和 GDI+ 资源。可在后台调用 `Markdown::Parse`，成功后在界面线程调用 `view->SetParsedDocument(std::move(document))`。控件不创建线程。
+初始化 GDI+ 后，C++ 可调用 `view->SetFontFile(L"C:\\Fonts\\Reader.ttf", L"Reader")`，参数为可信本地文件的绝对路径和文件内的真实字体家族名。支持系统能识别的 TTF、OTF、TTC，最大 64 MiB。校验成功后仅在进程内注册，各控件独立持有注册句柄。失败保留当前设置，替换、调用 `ClearFontFile()` 或析构时释放。文件字体临时覆盖正文字体，代码和回退字体独立。XML 的 `mdfontfamily` 与 JSON 的 `fontFamily` 仅引用名称。
 
 ```xml
 <Window>
@@ -50,7 +46,7 @@ target_link_libraries(my_app PRIVATE duilib_markdown)
 ```
 
 ```cpp
-DuiLib::CMarkdownUI* view = dynamic_cast<DuiLib::CMarkdownUI*>(manager.FindControl(L"doc"));
+DuiLib::CMarkdownUI* view = dynamic_cast<DuiLib::CMarkdownUI*>(manager.FindControl(_T("doc")));
 if (view) {
     view->SetMarkdown(L"# 更新说明\n\n打开[教程](guide)查看详情。");
     view->SetStyleSheet("{\"schema\":1,\"base\":\"B\",\"accent\":\"#006F72\"}");
@@ -100,4 +96,4 @@ if (view) {
 
 核心来自 [MD4C release-0.5.3](https://github.com/mity/md4c/tree/472c417005c2c71b8617de4f7b8d6b30411d78f4)，MIT 许可。保留源文件和许可。md4c.c 的 MD_ANALYZE_NOSKIP_EMPH 分支将字符集合字面量改用已有的 _T 宏，匹配 UTF-16 的 md_strchr，消除 MSVC C4133。md4c.h 仅移除注释行尾空格。
 
-CTest 的 demo-smoke 隐藏启动真实示例，markdown 使用本地合成文档验证解析、窗口内格式、选区、鼠标消息、滚动、配置、平滑开关、局部重绘与 DPI。图片在测试工作目录下生成。SizeBaseline、SizeCore 和 SizeFull 采用同一探针，分别使用原始 RichEdit、Markdown 控件、额外引用样式文件入口。用 Release 可执行文件字节数之差比较增量，不把例图、示例窗口或单独的检查程序计入。
+CTest 的 demo-smoke 隐藏启动真实示例，markdown 使用本地合成文档验证解析、窗口内格式、选区、鼠标消息、滚动、配置、平滑开关、局部重绘与 DPI。图片在测试工作目录下生成。SizeBaseline、SizeCore 和 SizeFull 采用同一探针，分别使用原始 RichEdit、Markdown 控件、额外引用样式文件入口。全局工厂会引用控件，比较实际体积时应在相同配置下分别开启和关闭后测量同一个库文件。

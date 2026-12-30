@@ -1,4 +1,6 @@
-﻿#include "MarkdownStyle.h"
+﻿#include "../../UIlib.h"
+
+#if DUILIB_USE_MARKDOWN
 #include <windows.h>
 #include <algorithm>
 #include <cwctype>
@@ -246,3 +248,4 @@ bool Overlay(const Attributes& fields, MarkdownStyle& target) {
 }
 }
 }
+#endif // DUILIB_USE_MARKDOWN

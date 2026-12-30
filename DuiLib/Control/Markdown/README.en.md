@@ -2,29 +2,25 @@
 
 [中文](README.md) · [Runnable example](../../../Demos/MarkdownDemo/README.md)
 
-A read-only Markdown view for Windows Unicode applications. MD4C parses UTF-16 into text and formatting ranges. One DuiLib RichEdit control provides selection, plain-text copying and scrolling across paragraphs. GDI+ paints images, quote backgrounds and code backgrounds.
+A read-only Markdown view for Unicode and ANSI Windows builds. MD4C parses UTF-16 into text and formatting ranges. One DuiLib RichEdit control provides selection, plain-text copying and scrolling across paragraphs. GDI+ paints images, quote backgrounds and code backgrounds.
 
 ## Build
 
-This optional control builds into a Unicode host. Including `UIlib.h` alone does not register `<Markdown>`. The original projects, global factory and DuiLib DLL exports remain unchanged. The code uses lambdas, `std::function`, `std::shared_ptr` and `std::array` as supported by MSVC v100.
+The [v100 demo](../../../Demos/MarkdownDemo/README.md) needs ATL, the Windows SDK and code page 936 for legacy sources. New C++ files use UTF-8 with BOM.
 
-When migrating from `Extensions/Markdown`, remove the old source entries and update include paths. Build a single UTF-16 copy of MD4C from `3rd/md4c`. Choose either the property sheet or manual source integration.
+Markdown is **on by default** in both Unicode and ANSI builds. Rebuild DuiLib and the host together, matching platform, runtime, character set, static/DLL mode and switch. The enabled DLL adds exports. Avoid binding by ordinal. Remove old extension sources, private registrations and duplicate MD4C builds when upgrading.
 
-Enable C for MD4C and C++ for the control, and provide a Unicode DuiLib target that exports the include directory containing `UIlib.h`. Use the same static or DLL configuration as the host. The existing build scans only the immediate source files in Control, so the Markdown subdirectory is opt-in. Substitute the actual target names below.
+- Visual Studio: build DuiLib/DuiLib.vcxproj as usual. To disable the control, pass `/p:DuiLibUseMarkdown=false` to MSBuild and define `DUILIB_USE_MARKDOWN=0` in the host. Alternatively import [Markdown.props](Markdown.props) in the host after project settings and before source items, with the same property. The property sheet sets the macro. The library project selects the sources.
+- CMake: use `-DDUILIB_USE_MARKDOWN=OFF` to disable it. The DuiLib target propagates the definition. A custom build may include [Markdown.cmake](Markdown.cmake) and call `duilib_configure_markdown(my_target "${dui}")` with the absolute DuiLib directory. Exclude UIMarkdown.cpp from any earlier glob.
+- Custom source lists: add Control/UIMarkdown.cpp, Control/Markdown/{MarkdownParser,MarkdownStyle}.cpp and 3rd/md4c/md4c.c once. Add 3rd to the include directories. Define `MD4C_USE_UTF16` and `md_parse=duilib_md4c_parse_utf16` on the parser and MD4C only. Compile md4c.c as C without a C++ precompiled header. Link GDI+. If disabled, omit all four files and set the macro to 0.
 
-```cmake
-set(MARKDOWN_DUILIB_TARGET my_duilib)
-add_subdirectory(DuiLib/Control/Markdown)
-target_link_libraries(my_app PRIVATE duilib_markdown)
-```
+## Using the control
 
-The [demo](../../../Demos/MarkdownDemo/README.md) targets VS2010 v100 with ATL. Import [Markdown.props](Markdown.props) before Microsoft.Cpp.targets in the host project. This includes MD4C.
+Include `UIlib.h` and use the global factory as in [Sample.h](../../../Demos/MarkdownDemo/Sample.h). A worker can call `Markdown::Parse`. On success, pass the unmodified result to the UI thread for `view->SetParsedDocument(std::move(document))`. Keep all control calls on that thread.
 
-For manual integration, add DuiLib/Control/Markdown and 3rd to the include path. Compile the three extension `.cpp` files and `3rd/md4c/md4c.c`. Define `MD4C_USE_UTF16` for both `MarkdownParser.cpp` and `md4c.c`. Compile the latter as C without a C++ precompiled header. Link GDI+. The [sample project](../../../Demos/MarkdownDemo/MarkdownDemo.vcxproj) compiles the original DuiLib sources with code page 936 and the new sources as UTF-8.
+Use wide `SetMarkdown` even in ANSI builds. TCHAR input via SetText and XML attributes depends on the current code page. The Markdown control prefers Msftedit in ANSI mode. Common emoji and Hangul runs use Segoe UI Emoji and Malgun Gothic respectively. Actual coverage depends on RichEdit and installed fonts. Monochrome emoji are expected. Complex sequences and color are not guaranteed.
 
-## Register the control
-
-Include `UIMarkdown.h` and register the control once before building the XML layout with `using namespace DuiLib;` and `REGIST_DUICONTROL(CMarkdownUI)`. See [Sample.h](../../../Demos/MarkdownDemo/Sample.h). Access the control on the UI thread. A worker can call `Markdown::Parse` and pass a successful result to the UI thread for `view->SetParsedDocument(std::move(document))`. The control does not create worker threads.
+With GDI+ initialized, call `view->SetFontFile(L"C:\\Fonts\\Reader.ttf", L"Reader")` with a trusted local absolute path and the actual family name. The control validates the family and registers the font in process memory. It accepts supported TTF, OTF and TTC files up to 64 MiB. A failed load leaves the previous selection intact. Each instance releases its registration on replacement, `ClearFontFile()` or destruction. The file family overrides the body family until cleared. Code and fallback fonts remain independent. XML `mdfontfamily` and JSON `fontFamily` accept names only.
 
 ```xml
 <Window>
@@ -36,7 +32,7 @@ Include `UIMarkdown.h` and register the control once before building the XML lay
 ```
 
 ```cpp
-DuiLib::CMarkdownUI* view = dynamic_cast<DuiLib::CMarkdownUI*>(manager.FindControl(L"doc"));
+DuiLib::CMarkdownUI* view = dynamic_cast<DuiLib::CMarkdownUI*>(manager.FindControl(_T("doc")));
 if (view) {
     view->SetMarkdown(L"# Field notes\n\nOpen the [map](routes).");
     view->SetStyleSheet("{\"schema\":1,\"base\":\"B\",\"accent\":\"#006F72\"}");

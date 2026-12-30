@@ -1,4 +1,4 @@
-﻿#include "UIMarkdown.h"
+﻿#include <UIlib.h>
 
 /**
  * @brief 以相同静态链接设置测量 RichEdit、Markdown 和完整样式适配路径。

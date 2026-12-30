@@ -1,7 +1,36 @@
 ﻿#pragma once
-#include "UIMarkdown.h"
+#include <UIlib.h>
 
 namespace Sample {
+// 同一篇离线通知保留原文，便于核对窄字符宿主中的字体回退和区间定位。
+static const wchar_t multilingual[] =
+    L"## 今晚的电影 · Movie night\n\n"
+    L"\xD83C\xDFAC 20:00　\xD83C\xDF7F 湖畔影院　\x2728 星空特映\n\n"
+    L"**简体中文**　今晚八点，一起看星星。\n\n"
+    L"**繁體中文**　今晚八點，一起看星星。\n\n"
+    L"**English**　Join us under the stars at 8 pm.\n\n"
+    L"**日本語**　今夜８時、一緒に星を見ましょう。\n\n"
+    L"**한국어**　오늘 밤 8시에 함께 별을 봐요.\n\n"
+    L"> 字幕 · Subtitles · 字幕設定 · 자막 설정\n\n"
+    L"按 `S` 切换字幕，或查看[播放小技巧](demo:tips)。\n\n"
+    L"![湖畔的第一束光](lake)\n\n"
+    L"# 湖边放映指南\n\n"
+    L"### 放映时间\n\n"
+    L"1. 19:30　*入场*，领取耳机。\n"
+    L"2. 20:00　**正片开始**，结束后可留场交流。\n\n"
+    L"---\n\n"
+    L"#### 随身清单\n\n"
+    L"- 小毯子和一杯热茶\n"
+    L"- ~~纸质票~~　出示电子票即可\n"
+    L"  - 入口在东岸 &amp; 南岸\n\n"
+    L"##### 双语字幕\n\n"
+    L"```text\nAudio = English\nSubtitles = 简体中文 + 日本語\n```\n\n"
+    L"###### 输出检查\n\n"
+    L"&lt;CC&gt; &quot;Stereo&quot; &apos;Live&apos; A&nbsp;B  \n"
+    L"第二行与上一行之间使用强制换行。\n\n"
+    L"![此处演示图片缺失时的替代文字](missing)\n\n"
+    L"返回[播放小技巧](demo:tips)　\xD83D\xDE80";
+
 static const wchar_t article[] =
     L"# 离线地图快速入门\n"
     L"\n"
@@ -73,15 +102,14 @@ inline std::shared_ptr<Gdiplus::Image> Picture(const std::wstring& key) {
  */
 inline DuiLib::CMarkdownUI* Attach(DuiLib::CPaintManagerUI& manager) {
     using namespace DuiLib;
-    REGIST_DUICONTROL(CMarkdownUI)
     DuiLib::CDialogBuilder builder;
-    const wchar_t xml[] =
-        L"<Window><Style name=\"reader\" value=\"mdpreset=&quot;A&quot; mdimagemaxheight=&quot;470&quot;\"/>"
-        L"<VerticalLayout><Markdown name=\"doc\" style=\"reader\" mdsmooth=\"true\" bkcolor=\"#FFFFFFFF\"/>"
-        L"</VerticalLayout></Window>";
+    const TCHAR xml[] =
+        _T("<Window><Style name=\"reader\" value=\"mdpreset=&quot;A&quot; mdimagemaxheight=&quot;470&quot;\"/>")
+        _T("<VerticalLayout><Markdown name=\"doc\" style=\"reader\" mdsmooth=\"true\" bkcolor=\"#FFFFFFFF\"/>")
+        _T("</VerticalLayout></Window>");
     CControlUI* root = builder.Create(xml, NULL, NULL, &manager);
     if (!root || !manager.AttachDialog(root)) return nullptr;
-    auto view = dynamic_cast<DuiLib::CMarkdownUI*>(manager.FindControl(L"doc"));
+    auto view = dynamic_cast<DuiLib::CMarkdownUI*>(manager.FindControl(_T("doc")));
     if (view) {
         view->SetImageProvider(Picture);
         view->SetMarkdown(article);

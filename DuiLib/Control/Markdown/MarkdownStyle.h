@@ -4,7 +4,7 @@
 #include <string>
 
 namespace DuiLib {
-struct MarkdownStyle {
+struct UILIB_API MarkdownStyle {
     /**
      * @brief 使用舒展预设初始化全部样式值。
      */

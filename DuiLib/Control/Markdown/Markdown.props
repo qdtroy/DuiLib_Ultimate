@@ -1,37 +1,16 @@
 <?xml version="1.0" encoding="utf-8"?>
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <!-- Import after Microsoft.Cpp.props and the project settings, before ClCompile items. -->
   <PropertyGroup>
-    <DuiMarkdownDir>$(MSBuildThisFileDirectory)</DuiMarkdownDir>
-    <DuiMarkdownDeps>$(DuiMarkdownDir)..\..\..\3rd</DuiMarkdownDeps>
+    <DuiLibUseMarkdown Condition="'$(DuiLibUseMarkdown)'==''">true</DuiLibUseMarkdown>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
-      <AdditionalIncludeDirectories>$(DuiMarkdownDir);$(DuiMarkdownDir)..\..;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions Condition="'$(DuiLibUseMarkdown)'=='true'">DUILIB_USE_MARKDOWN=1;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PreprocessorDefinitions Condition="'$(DuiLibUseMarkdown)'=='false'">DUILIB_USE_MARKDOWN=0;%(PreprocessorDefinitions)</PreprocessorDefinitions>
     </ClCompile>
-    <Link>
-      <AdditionalDependencies>gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
-    </Link>
   </ItemDefinitionGroup>
-  <ItemGroup>
-    <ClInclude Include="$(DuiMarkdownDir)UIMarkdown.h" />
-    <ClInclude Include="$(DuiMarkdownDir)MarkdownParser.h" />
-    <ClInclude Include="$(DuiMarkdownDir)MarkdownStyle.h" />
-    <ClInclude Include="$(DuiMarkdownDeps)\md4c\md4c.h" />
-    <ClCompile Include="$(DuiMarkdownDir)UIMarkdown.cpp">
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-    </ClCompile>
-    <ClCompile Include="$(DuiMarkdownDir)MarkdownStyle.cpp">
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-    </ClCompile>
-    <ClCompile Include="$(DuiMarkdownDir)MarkdownParser.cpp">
-      <AdditionalIncludeDirectories>$(DuiMarkdownDeps);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>MD4C_USE_UTF16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-    </ClCompile>
-    <ClCompile Include="$(DuiMarkdownDeps)\md4c\md4c.c">
-      <PreprocessorDefinitions>MD4C_USE_UTF16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <PrecompiledHeader>NotUsing</PrecompiledHeader>
-      <CompileAs>CompileAsC</CompileAs>
-    </ClCompile>
-  </ItemGroup>
+  <Target Name="CheckDuiLibMarkdown" BeforeTargets="ClCompile">
+    <Error Condition="'$(DuiLibUseMarkdown)'!='true' and '$(DuiLibUseMarkdown)'!='false'" Text="DuiLibUseMarkdown must be true or false." />
+  </Target>
 </Project>

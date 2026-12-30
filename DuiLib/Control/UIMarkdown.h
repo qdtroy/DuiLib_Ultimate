@@ -1,12 +1,16 @@
 ﻿#pragma once
-#include "MarkdownParser.h"
-#include "MarkdownStyle.h"
+#ifndef UILIB_API
+#include "../UIlib.h"
+#endif
+
+#if DUILIB_USE_MARKDOWN
+#include "Markdown/MarkdownParser.h"
+#include "Markdown/MarkdownStyle.h"
 #include <functional>
 #include <memory>
-#include <UIlib.h>
 
 namespace DuiLib {
-class CMarkdownUI : public CRichEditUI {
+class UILIB_API CMarkdownUI : public CRichEditUI {
 public:
     /**
      * @brief 为 DuiLib 工厂创建一个可交给控件树管理的阅读器。
@@ -22,6 +26,25 @@ public:
      * @brief 创建只读多行控件并启用自动换行。
      */
     CMarkdownUI();
+
+    /**
+     * @brief 释放阅读器持有的进程私有字体。
+     */
+    virtual ~CMarkdownUI();
+
+    /**
+     * @brief 加载宿主指定的本地字体并优先用于正文，失败时保持原字体。
+     *
+     * @param path 受信任的本地字体文件绝对路径。
+     * @param family 文件中实际包含的字体家族名。
+     * @return 字体注册并应用成功时为真。
+     */
+    bool SetFontFile(const std::wstring& path, const std::wstring& family);
+
+    /**
+     * @brief 撤销文件字体并恢复当前样式表或宿主配置的字体。
+     */
+    void ClearFontFile();
 
     /**
      * @brief 返回 XML 类名。
@@ -221,6 +244,8 @@ private:
      */
     void LayoutDocument(bool replace);
 
+    HANDLE privateFont_; ///< 由当前控件持有的进程私有字体注册句柄。
+    std::wstring privateFamily_; ///< 文件字体优先使用的正文家族名。
     Markdown::Document document_; ///< 当前文档和排版索引。
     Markdown::Attributes xml_; ///< 控件级样式属性。
     Markdown::Attributes pendingMetrics_; ///< 等待另一项配对的字号或行高，不参与当前排版。
@@ -240,3 +265,4 @@ private:
     POINT down_; ///< 按下时的客户区坐标，设备像素。
 };
 }
+#endif // DUILIB_USE_MARKDOWN

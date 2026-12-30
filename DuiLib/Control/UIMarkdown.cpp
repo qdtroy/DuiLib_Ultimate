@@ -1,13 +1,15 @@
-﻿#include <algorithm>
+﻿#include "../UIlib.h"
+
+#if DUILIB_USE_MARKDOWN
+#include <algorithm>
 #include <fstream>
 #include <utility>
-#include "UIMarkdown.h"
 #include <richole.h>
 #include <textserv.h>
 
 namespace DuiLib {
 /**
- * @brief 实现工厂创建函数，交由宿主按需注册。
+ * @brief 实现全局工厂使用的 Markdown 控件创建函数。
  *
  * @return 新创建的 Markdown 控件。
  */
@@ -27,7 +29,7 @@ static COLORREF ToColor(unsigned argb) {
  * @brief 创建只读多行控件并启用自动换行。
  */
 CMarkdownUI::CMarkdownUI()
-    : hasOverride_(false), width_(0), dpi_(96), dcDpi_(96),
+    : privateFont_(NULL), hasOverride_(false), width_(0), dpi_(96), dcDpi_(96),
       smooth_(false), busy_(false), pressed_(-1), down_() {
     SetMultiLine(true);
     SetRich(true);
@@ -40,12 +42,72 @@ CMarkdownUI::CMarkdownUI()
 }
 
 /**
+ * @brief 销毁阅读器时撤销自身的字体注册，不影响其他控件。
+ */
+CMarkdownUI::~CMarkdownUI() {
+    if (privateFont_) RemoveFontMemResourceEx(privateFont_);
+}
+
+/**
+ * @brief 在本地读取并验证字体家族，成功后原子替换当前文件字体。
+ *
+ * @param path 受信任的本地字体文件绝对路径。
+ * @param family 文件中的字体家族名。
+ * @return 加载、注册和应用均成功时为真。
+ */
+bool CMarkdownUI::SetFontFile(const std::wstring& path, const std::wstring& family) {
+    if (path.size() < 7 || path.find(L'\0') != std::wstring::npos || path[1] != L':' ||
+        (path[2] != L'\\' && path[2] != L'/') || path.find(L':', 2) != std::wstring::npos)
+        return false;
+    const wchar_t root[] = {path[0], L':', L'\\', 0};
+    const UINT drive = GetDriveTypeW(root);
+    if (drive != DRIVE_FIXED && drive != DRIVE_REMOVABLE && drive != DRIVE_RAMDISK) return false;
+    const wchar_t* ext = path.c_str() + path.size() - 4;
+    if (_wcsicmp(ext, L".ttf") && _wcsicmp(ext, L".otf") && _wcsicmp(ext, L".ttc")) return false;
+    MarkdownStyle probe;
+    probe.fontFamily = family;
+    if (!probe.IsValid()) return false;
+    std::ifstream file(path.c_str(), std::ios::binary | std::ios::ate);
+    if (!file) return false;
+    const std::streamoff length = file.tellg();
+    if (length <= 0 || length > 64 * 1024 * 1024) return false;
+    const int bytes = static_cast<int>(length);
+    std::vector<char> buffer(bytes);
+    file.seekg(0);
+    if (!file.read(&buffer[0], bytes)) return false;
+    Gdiplus::PrivateFontCollection collection;
+    if (collection.AddMemoryFont(&buffer[0], bytes) != Gdiplus::Ok) return false;
+    Gdiplus::FontFamily match(family.c_str(), &collection);
+    if (match.GetLastStatus() != Gdiplus::Ok) return false;
+    DWORD count = 0;
+    HANDLE loaded = AddFontMemResourceEx(&buffer[0], bytes, NULL, &count);
+    if (!loaded) return false;
+    HANDLE previous = privateFont_;
+    privateFont_ = loaded;
+    privateFamily_.swap(probe.fontFamily);
+    if (previous) RemoveFontMemResourceEx(previous);
+    ApplyStyle();
+    return true;
+}
+
+/**
+ * @brief 撤销当前阅读器的字体注册并重新应用原样式。
+ */
+void CMarkdownUI::ClearFontFile() {
+    if (!privateFont_) return;
+    RemoveFontMemResourceEx(privateFont_);
+    privateFont_ = NULL;
+    privateFamily_.clear();
+    ApplyStyle();
+}
+
+/**
  * @brief 返回控件运行时类名。
  *
  * @return Markdown 控件名。
  */
 LPCTSTR CMarkdownUI::GetClass() const {
-    return L"MarkdownUI";
+    return _T("MarkdownUI");
 }
 
 /**
@@ -56,7 +118,7 @@ LPCTSTR CMarkdownUI::GetClass() const {
  */
 LPVOID CMarkdownUI::GetInterface(LPCTSTR name) {
     if (!name) return NULL;
-    if (_tcscmp(name, _T("Markdown")) == 0) return static_cast<CMarkdownUI*>(this);
+    if (_tcscmp(name, DUI_CTR_MARKDOWN) == 0) return static_cast<CMarkdownUI*>(this);
     return CRichEditUI::GetInterface(name);
 }
 
@@ -131,12 +193,32 @@ void CMarkdownUI::SetParsedDocument(Markdown::Document document) {
 }
 
 /**
+ * @brief 将宿主的 TCHAR 属性转换为排版器使用的 UTF-16 文本。
+ *
+ * @param text Unicode 字符串或系统代码页下的窄字符串。
+ * @return 转换后的文本，空指针返回空字符串。
+ */
+static std::wstring MarkdownText(LPCTSTR text) {
+    if (!text || !*text) return std::wstring();
+#ifdef _UNICODE
+    return text;
+#else
+    int count = MultiByteToWideChar(CP_ACP, 0, text, -1, NULL, 0);
+    if (count <= 1) return std::wstring();
+    std::wstring result(count, L'\0');
+    if (!MultiByteToWideChar(CP_ACP, 0, text, -1, &result[0], count)) return std::wstring();
+    result.resize(count - 1);
+    return result;
+#endif
+}
+
+/**
  * @brief 通过通用文本入口更新 Markdown 排版模型。
  *
  * @param text Markdown 原文，空指针表示清空。
  */
 void CMarkdownUI::SetText(LPCTSTR text) {
-    SetMarkdown(text ? text : L"");
+    SetMarkdown(MarkdownText(text));
 }
 
 /**
@@ -237,10 +319,19 @@ void CMarkdownUI::RefreshImages() {
 /**
  * @brief 处理 Markdown 专属属性并转发公共属性。
  *
- * @param name XML 属性名称。
- * @param value XML 属性值。
+ * @param attribute XML 属性名称。
+ * @param input XML 属性值。
  */
-void CMarkdownUI::SetAttribute(LPCTSTR name, LPCTSTR value) {
+void CMarkdownUI::SetAttribute(LPCTSTR attribute, LPCTSTR input) {
+    if (!attribute || !input) return;
+    if (_tcsnicmp(attribute, _T("md"), 2) && _tcsicmp(attribute, _T("markdown"))) {
+        CRichEditUI::SetAttribute(attribute, input);
+        return;
+    }
+    const std::wstring keyText = MarkdownText(attribute);
+    const std::wstring valueText = MarkdownText(input);
+    const wchar_t* name = keyText.c_str();
+    const wchar_t* value = valueText.c_str();
     if (_wcsicmp(name, L"mdsmooth") == 0) {
         if (!_wcsicmp(value, L"true")) SetSmoothRendering(true);
         else if (!_wcsicmp(value, L"false")) SetSmoothRendering(false);
@@ -280,7 +371,6 @@ void CMarkdownUI::SetAttribute(LPCTSTR name, LPCTSTR value) {
         }
         return;
     }
-    CRichEditUI::SetAttribute(name, value);
 }
 
 /**
@@ -525,6 +615,7 @@ bool CMarkdownUI::ApplyStyle() {
     auto next = base == L"B" ? MarkdownStyle::PresetB() : MarkdownStyle::PresetA();
     if (!Markdown::Overlay(xml_, next) || !Markdown::Overlay(sheet_, next) || !next.IsValid()) return false;
     style_ = hasOverride_ ? override_ : next;
+    if (privateFont_) style_.fontFamily = privateFamily_;
     RECT inset = {style_.paddingX, 12, style_.paddingX, 12};
     SetInset(inset);
     LayoutDocument(false);
@@ -583,6 +674,26 @@ SIZE CMarkdownUI::Fit(Gdiplus::Image& image) const {
 }
 
 /**
+ * @brief 为旧版 RichEdit 无法自动回退的字符选择 Windows 字体。
+ *
+ * @param text UTF-16 正文。
+ * @param pos 当前字符偏移，返回时移到下一个完整字符。
+ * @return 需要单独指定的字体，空指针表示保留原格式。
+ */
+static const wchar_t* FallbackFace(const std::wstring& text, size_t& pos) {
+    unsigned ch = text[pos++];
+    if (ch >= 0xd800 && ch <= 0xdbff && pos < text.size() &&
+        text[pos] >= 0xdc00 && text[pos] <= 0xdfff) {
+        ch = 0x10000 + (ch - 0xd800) * 1024 + text[pos++] - 0xdc00;
+    }
+    if (ch >= 0xac00 && ch <= 0xd7a3) return L"Malgun Gothic";
+    if ((ch >= 0x1f300 && ch <= 0x1faff) || (ch >= 0x1f1e6 && ch <= 0x1f1ff) ||
+        (ch >= 0x2600 && ch <= 0x27bf) || ch == 0xfe0f || ch == 0x200d)
+        return L"Segoe UI Emoji";
+    return NULL;
+}
+
+/**
  * @brief 重新排版并恢复原选区与滚动位置。
  *
  * @param replace 是否同时更新底层文字。
@@ -606,7 +717,9 @@ void CMarkdownUI::LayoutDocument(bool replace) {
             if (images_.count(b.start)) std::fill(text.begin() + b.start, text.begin() + b.end, L'\u200b');
         }
         SetLimitText(static_cast<int>(text.size() + 1));
-        CRichEditUI::SetText(text.c_str());
+        // 两种工程都直接写入宽字符，避免 ANSI 代码页破坏文本和区间坐标。
+        SetSel(0, -1);
+        ReplaceSelW(text.c_str(), false);
     }
     using namespace Markdown;
     size_t index = 0;
@@ -635,19 +748,20 @@ void CMarkdownUI::LayoutDocument(bool replace) {
         para.dxOffset = b.depth ? Twips(Scale(14)) : 0;
         para.dxRightIndent = Twips(Scale(indent));
         SetParaFormat(para);
-        CHARFORMAT2 cf;
+        CHARFORMAT2W cf;
         ZeroMemory(&cf, sizeof(cf));
         cf.cbSize = sizeof(cf);
-        cf.dwMask = CFM_SIZE | CFM_FACE | CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT |
+        cf.bCharSet = DEFAULT_CHARSET;
+        cf.dwMask = CFM_CHARSET | CFM_SIZE | CFM_FACE | CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT |
                     CFM_LINK | CFM_UNDERLINE | CFM_COLOR | CFM_BACKCOLOR;
         cf.yHeight = Twips(Scale(size));
         cf.dwEffects = CFE_AUTOBACKCOLOR | (heading ? CFE_BOLD : 0);
         cf.crTextColor = ToColor(heading ? style_.headingColor : style_.color);
         wcscpy_s(cf.szFaceName, (code ? style_.codeFont : style_.fontFamily).c_str());
-        SetSelectionCharFormat(cf);
+        TxSendMessage(EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&cf), NULL);
         while (index < document_.runs.size() && document_.runs[index].start < b.end) {
             const auto& run = document_.runs[index++];
-            CHARFORMAT2 part = cf;
+            CHARFORMAT2W part = cf;
             if (run.flags & Bold) part.dwEffects |= CFE_BOLD;
             if (run.flags & Italic) part.dwEffects |= CFE_ITALIC;
             if (run.flags & Strike) part.dwEffects |= CFE_STRIKEOUT;
@@ -661,8 +775,28 @@ void CMarkdownUI::LayoutDocument(bool replace) {
                 part.crTextColor = ToColor(style_.accent);
             }
             SetSel(run.start, run.end);
-            SetSelectionCharFormat(part);
+            TxSendMessage(EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&part), NULL);
         }
+    }
+    // 仅更新字形，不覆盖链接、字号、粗斜体或选区位置。
+    size_t pos = 0;
+    while (pos < document_.text.size()) {
+        const size_t start = pos;
+        const wchar_t* face = FallbackFace(document_.text, pos);
+        if (!face) continue;
+        while (pos < document_.text.size()) {
+            size_t next = pos;
+            if (FallbackFace(document_.text, next) != face) break;
+            pos = next;
+        }
+        CHARFORMAT2W fallback;
+        ZeroMemory(&fallback, sizeof(fallback));
+        fallback.cbSize = sizeof(fallback);
+        fallback.dwMask = CFM_FACE | CFM_CHARSET;
+        fallback.bCharSet = DEFAULT_CHARSET;
+        wcscpy_s(fallback.szFaceName, face);
+        SetSel(static_cast<long>(start), static_cast<long>(pos));
+        TxSendMessage(EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&fallback), NULL);
     }
     SetSel(selection);
     TxSendMessage(EM_SETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll), nullptr);
@@ -671,3 +805,4 @@ void CMarkdownUI::LayoutDocument(bool replace) {
     Invalidate();
 }
 }
+#endif // DUILIB_USE_MARKDOWN

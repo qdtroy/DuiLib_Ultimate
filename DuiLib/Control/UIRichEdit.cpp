@@ -325,6 +325,10 @@ namespace DuiLib {
 		PCreateTextServices TextServicesProc = NULL;
 #ifdef _UNICODE		
 		HMODULE hmod = LoadLibrary(_T("Msftedit.dll"));
+#elif DUILIB_USE_MARKDOWN
+		// Markdown needs the Unicode text service even when the host uses TCHAR == char.
+		HMODULE hmod = re->GetInterface(DUI_CTR_MARKDOWN) ? LoadLibraryW(L"Msftedit.dll") : NULL;
+		if (!hmod) hmod = LoadLibrary(_T("Riched20.dll"));
 #else
 		HMODULE hmod = LoadLibrary(_T("Riched20.dll"));
 #endif

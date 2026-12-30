@@ -15,8 +15,12 @@ include_directories(${CMAKE_CURRENT_SOURCE_DIR}/Core)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/Layout)
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/Utils)
 
+# The optional control is added exactly once by duilib_configure_markdown.
+include(Control/Markdown/Markdown.cmake)
+list(REMOVE_ITEM ControlSrc "${CMAKE_CURRENT_SOURCE_DIR}/Control/UIMarkdown.cpp")
 add_library(DuiLib SHARED ${ControlSrc} ${CoreSrc} ${LayoutSrc} ${UtilsSrc} ${RootSrc})
 
+duilib_configure_markdown(DuiLib "${CMAKE_CURRENT_SOURCE_DIR}")
 add_definitions(-DUILIB_EXPORTS)
 target_link_libraries(DuiLib comctl32)
 set_target_properties(DuiLib PROPERTIES

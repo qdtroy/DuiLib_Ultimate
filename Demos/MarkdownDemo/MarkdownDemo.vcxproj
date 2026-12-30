@@ -21,6 +21,7 @@
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
     <DuiRoot>$(ProjectDir)..\..\DuiLib</DuiRoot>
+    <DuiLibUseMarkdown>true</DuiLibUseMarkdown>
     <MarkdownRoot>$(DuiRoot)\Control\Markdown</MarkdownRoot>
     <OutDir>$(ProjectDir)build\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(OutDir)obj\</IntDir>
@@ -48,6 +49,22 @@
   </ItemDefinitionGroup>
   <Import Project="$(MarkdownRoot)\Markdown.props" />
   <ItemGroup>
+    <ClCompile Include="$(DuiRoot)\Control\UIMarkdown.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(DuiRoot)\Control\Markdown\MarkdownParser.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(DuiRoot)\..\3rd;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>MD4C_USE_UTF16;md_parse=duilib_md4c_parse_utf16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="$(DuiRoot)\Control\Markdown\MarkdownStyle.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(DuiRoot)\..\3rd\md4c\md4c.c">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PreprocessorDefinitions>MD4C_USE_UTF16;md_parse=duilib_md4c_parse_utf16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
     <ClCompile Include="Demo.cpp" />
     <ClCompile Include="NoticeWindow.cpp" />
     <ClInclude Include="NoticeWindow.h" />

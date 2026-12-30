@@ -25,7 +25,8 @@ struct Block {
     std::wstring image; ///< 仅传递给宿主的图片标识。
 };
 
-struct Document {
+// v100 的 /MT DLL 具有独立 CRT 堆，构造、复制与析构必须由同一个模块负责。
+struct UILIB_API Document {
     std::wstring text; ///< 使用单个回车分段，与 RichEdit 选区一致。
     std::vector<Block> blocks; ///< 按文档顺序记录的段落。
     std::vector<Run> runs; ///< 仅记录需要额外格式的区间。
@@ -38,5 +39,5 @@ struct Document {
  * @param output 成功时替换的文档。
  * @return 解析是否成功。
  */
-bool Parse(const std::wstring& source, Document& output);
+UILIB_API bool Parse(const std::wstring& source, Document& output);
 } }

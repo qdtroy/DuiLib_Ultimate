@@ -1,4 +1,6 @@
-﻿#include "MarkdownParser.h"
+﻿#include "../../UIlib.h"
+
+#if DUILIB_USE_MARKDOWN
 #include "md4c/md4c.h"
 #include <utility>
 #include <cwchar>
@@ -257,3 +259,4 @@ bool Parse(const std::wstring& source, Document& output) {
     return true;
 }
 } }
+#endif // DUILIB_USE_MARKDOWN

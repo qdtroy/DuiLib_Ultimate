@@ -7,6 +7,7 @@ namespace Sample {
 namespace {
 using namespace DuiLib;
 using namespace Gdiplus;
+const UINT openTips = WM_APP + 41;
 
 struct Article {
     LPCWSTR title; ///< 列表和阅读区共用的标题。
@@ -28,7 +29,8 @@ const Article letters[] = {
      L"- 按 `Esc` 退出全屏。\n\n> 快捷键可以按自己的习惯调整。"},
     {L"冬日听单", L"2025-12-08", L"为一个安静的午后选几首曲子。",
      L"## 从轻柔的旋律开始\n\n窗外的树影落在唱片封面上，适合给自己留一点安静的时间。\n\n"
-     L"1. **午后** · 轻钢琴\n2. **林间** · 木吉他\n3. **雪夜** · 弦乐四重奏\n\n---\n\n*祝你有个好周末。*"}
+     L"1. **午后** · 轻钢琴\n2. **林间** · 木吉他\n3. **雪夜** · 弦乐四重奏\n\n---\n\n*祝你有个好周末。*"},
+    {L"星空放映 · 多语言", L"2025-12-06", L"简繁中文、英语、日语和韩语。", multilingual}
 };
 
 /**
@@ -79,6 +81,11 @@ public:
         SetInset(inset);
         reader_->SetSmoothRendering(true);
         reader_->SetImageProvider(Picture);
+        // 链接只切换本地样文，在 RichEdit 处理完当前点击后再替换文档。
+        reader_->SetLinkHandler([this](const std::wstring& url) {
+            if (url == L"demo:tips" && GetManager())
+                ::PostMessage(GetManager()->GetPaintWindow(), openTips, 0, 0);
+        });
         Add(reader_);
     }
 
@@ -91,9 +98,9 @@ public:
         dark_ = dark;
         MarkdownStyle style;
         style.paddingX = 28;
-        style.fontSize = 15;
-        style.lineHeight = 26;
-        style.headings[1] = 18;
+        style.fontSize = 17;
+        style.lineHeight = 28;
+        style.headings[1] = 20;
         if (dark) {
             style.color = 0xffd2dded;
             style.headingColor = 0xfff3f7ff;
@@ -106,6 +113,13 @@ public:
         reader_->SetBkColor(paper);
         reader_->SetMarkdownStyle(style);
         Invalidate();
+    }
+
+    /**
+     * @brief 将离屏示例翻到下一屏，便于检查图片和代码等后续内容。
+     */
+    void NextPage() {
+        reader_->PageDown();
     }
 
     /**
@@ -169,7 +183,9 @@ public:
         g.DrawLine(&cross,805,26,817,38);
         g.DrawLine(&cross,805,38,817,26);
         Label(g,L"全部通知",20,83,14,muted,true);
-        Label(g,L"03",236,83,14,muted);
+        wchar_t total[12];
+        swprintf_s(total, L"%02u", static_cast<unsigned>(_countof(letters)));
+        Label(g,total,236,83,14,muted);
         for (int i=0; i<int(_countof(letters)); ++i) {
             int y = 119 + i*86;
             if (i == selected_) Card(g,12,y,257,76,tint);
@@ -208,7 +224,7 @@ public:
      */
     bool Init(HWND owner, bool dark, int dpi) {
         const int w = MulDiv(840,dpi,96), h = MulDiv(620,dpi,96);
-        if (!Create(owner,L"通知中心 · 本地示例",WS_POPUP | WS_CLIPCHILDREN,0,
+        if (!Create(owner,_T("通知中心 · 本地示例"),WS_POPUP | WS_CLIPCHILDREN,0,
                     0,0,w,h)) return false;
         manager_.Init(m_hWnd);
         panel_ = new Notices;
@@ -234,9 +250,11 @@ public:
         const RECT bounds = {0,0,840,620};
         panel_->SetPos(bounds);
         if (!panel_->Select(1) || !panel_->Select(2) || !panel_->Select(0)) return false;
-        for (int i=0; i<2; ++i) {
+        for (int i=0; i<10; ++i) {
+            if (i >= 4 && i % 2 == 0) panel_->NextPage();
+            if (i == 2 && !panel_->Select(3)) return false;
             if (i) panel_->Click(720,32);
-            const bool isDark = (i == 0) ? dark : !dark;
+            const bool isDark = (i % 2 == 0) ? dark : !dark;
             Bitmap bitmap(840,620,PixelFormat24bppRGB);
             Graphics g(&bitmap);
             HDC dc = g.GetHDC();
@@ -246,7 +264,12 @@ public:
             Color sample;
             if (!ok || bitmap.GetPixel(300,74,&sample) != Ok || (sample.GetR()<128) != isDark)
                 return false;
-            if (bitmap.Save(isDark ? L"notice-dark.png" : L"notice-light.png",&png) != Ok) return false;
+            wchar_t path[64];
+            const wchar_t* theme = isDark ? L"dark" : L"light";
+            if (i < 2) swprintf_s(path, L"notice-%s.png", theme);
+            else if (i < 4) swprintf_s(path, L"multilingual-%s.png", theme);
+            else swprintf_s(path, L"multilingual-%s-%d.png", theme, i/2);
+            if (bitmap.Save(path,&png) != Ok) return false;
         }
         return true;
     }
@@ -257,7 +280,7 @@ protected:
      *
      * @return 进程内唯一的类名。
      */
-    virtual LPCTSTR GetWindowClassName() const { return L"DuiMarkdownNotices"; }
+    virtual LPCTSTR GetWindowClassName() const { return _T("DuiMarkdownNotices"); }
 
     /**
      * @brief 处理本地点击、标题栏拖动和退出，阅读交互由 DuiLib 转发。
@@ -269,6 +292,7 @@ protected:
      */
     virtual LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         if (!panel_) return CWindowWnd::HandleMessage(msg,wp,lp);
+        if (msg == openTips) { panel_->Select(1); return 0; }
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { Close(); return 0; }
         if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) {
             int dpi = manager_.GetDPIObj()->GetDPI();

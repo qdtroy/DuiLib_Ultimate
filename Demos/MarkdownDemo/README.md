@@ -10,13 +10,24 @@ Try two layouts on the same document, then load [theme.json](theme.json) to chan
 
 ## 通知中心示例 / Notification center
 
-从“通知中心示例”选择“浅色主题”或“深色主题”。点击左侧样文阅读，右上角可切换主题，按 Esc 返回。三篇样文及配图均来自本地，无需账号或联网，红点仅作展示。
+从“通知中心示例”选择“浅色主题”或“深色主题”。点击左侧样文阅读，右上角可切换主题，按 Esc 返回。四篇样文及配图均来自本地，无需账号或联网，红点仅作展示。
 
-Open the notification menu to preview a light or dark window. Select an article, switch themes or press Esc to return. All three articles and their artwork are local. The dots are illustrative.
+Open the notification menu to preview a light or dark window. Select an article, switch themes or press Esc to return. All four articles and their artwork are local. The dots are illustrative.
 
 | 浅色 / Light | 深色 / Dark |
 | --- | --- |
 | ![通知中心浅色](images/notice-light.png) | ![通知中心深色](images/notice-dark.png) |
+
+### 星空放映 · 多语言 / Multilingual screening
+
+第四篇展示简繁中文、英文、日文和韩文，以及 emoji、标题、引用、列表、代码、图片与缺图回退。点击“播放小技巧”跳转到本地样文。表情效果取决于系统字体和 RichEdit，可能为单色。
+
+The fourth article includes five languages, emoji, headings, quotes, lists, code, artwork and an image fallback. Its link opens another local article. Emoji may be monochrome depending on RichEdit and installed fonts.
+
+| 浅色 / Light | 深色 / Dark |
+| --- | --- |
+| ![多语言样文](images/multilingual-light.png) | ![多语言样文深色](images/multilingual-dark.png) |
+| ![图片和列表](images/multilingual-light-2.png) | ![图片和列表深色](images/multilingual-dark-2.png) |
 
 ## Visual Studio
 
@@ -38,7 +49,8 @@ ctest --test-dir $build -C Release --output-on-failure
 & "$build/Release/MarkdownDemo.exe"
 ```
 
-- [Sample.h](Sample.h) — XML 注册、文档和图片回调 / XML factory, document and image provider.
+- [FactoryCheck.cpp](FactoryCheck.cpp) — 检查全局工厂、字体、基线和多语言。另建目录传入 `-DDUILIB_USE_MARKDOWN=OFF` 可单独验证关闭时的工厂。 / Tests the factory, fonts, baseline and multilingual text. Configure a separate build with `-DDUILIB_USE_MARKDOWN=OFF` to test only the disabled factory.
+- [Sample.h](Sample.h) — XML 工厂创建、文档和图片回调 / XML factory, document and image provider.
 - [Demo.cpp](Demo.cpp) — 菜单、样式切换与链接事件 / Menu commands, styles and link events.
 - [NoticeWindow.cpp](NoticeWindow.cpp) — 双主题窗口 / Local theme preview. `MarkdownDemo.exe --check-notices` writes `notice-light.png` and `notice-dark.png` to the working directory.
 - [Check.cpp](Check.cpp) — 离线测试与截图 / Offline checks and snapshots. The two images above come from `preview-480-96.png` and `compact.png` in the CTest build directory.

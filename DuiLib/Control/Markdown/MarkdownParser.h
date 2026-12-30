@@ -1,9 +1,11 @@
-#pragma once
+﻿#pragma once
 #include <string>
 #include <vector>
 
-namespace DuiLib::Markdown {
-enum class Kind { Body, Heading, Code, Rule, Image };
+namespace DuiLib { namespace Markdown {
+struct Kind {
+    enum Value { Body, Heading, Code, Rule, Image };
+};
 enum Decoration { Bold = 1, Italic = 2, Strike = 4, Mono = 8 };
 
 struct Run {
@@ -16,7 +18,7 @@ struct Run {
 struct Block {
     long start; ///< 首字符位置。
     long end; ///< 结束位置，不含段落分隔符。
-    Kind kind; ///< 段落类型。
+    Kind::Value kind; ///< 段落类型。
     unsigned level; ///< 标题级别，正文为零。
     unsigned depth; ///< 列表嵌套层数。
     bool quote; ///< 是否处于引用中。
@@ -37,4 +39,4 @@ struct Document {
  * @return 解析是否成功。
  */
 bool Parse(const std::wstring& source, Document& output);
-}
+} }

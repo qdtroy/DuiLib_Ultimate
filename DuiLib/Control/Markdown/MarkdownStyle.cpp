@@ -1,9 +1,29 @@
-#include "MarkdownStyle.h"
+﻿#include "MarkdownStyle.h"
 #include <windows.h>
 #include <algorithm>
 #include <cwctype>
 
 namespace DuiLib {
+/**
+ * @brief 构造默认的舒展样式。
+ */
+MarkdownStyle::MarkdownStyle()
+    : fontSize(16),
+      lineHeight(26),
+      paddingX(30),
+      paragraphGap(12),
+      fontFamily(L"Microsoft YaHei UI"),
+      codeFont(L"Consolas"),
+      color(0xff324155),
+      headingColor(0xff152639),
+      accent(0xff1261b9),
+      quoteBackground(0xffeef5ff),
+      codeBackground(0xfff1f4f8),
+      imageMaxHeight(480) {
+    const int sizes[] = {26, 19, 18, 17, 16, 16};
+    std::copy(sizes, sizes + headings.size(), headings.begin());
+}
+
 /**
  * @brief 获取紧凑排版。
  *
@@ -15,7 +35,8 @@ MarkdownStyle MarkdownStyle::PresetB() {
     s.lineHeight = 22;
     s.paddingX = 20;
     s.paragraphGap = 8;
-    s.headings = {22, 17, 16, 15, 14, 14};
+    const int sizes[] = {22, 17, 16, 15, 14, 14};
+    std::copy(sizes, sizes + s.headings.size(), s.headings.begin());
     s.accent = 0xff006f72;
     s.quoteBackground = 0xffeef7f6;
     s.codeBackground = 0xfff2f5f6;
@@ -34,7 +55,8 @@ bool MarkdownStyle::IsValid() const {
             std::none_of(name.begin(), name.end(), [](wchar_t c) { return c < 32; });
     };
     if (!validFont(fontFamily) || !validFont(codeFont)) return false;
-    for (int size : headings) if (size < 10 || size > 72) return false;
+    for (size_t i = 0; i < headings.size(); ++i)
+        if (headings[i] < 10 || headings[i] > 72) return false;
     return fontSize >= 10 && fontSize <= 40 && lineHeight >= fontSize * 1.5 &&
         lineHeight <= 96 && paddingX >= 0 && paddingX <= 96 &&
         paragraphGap >= 0 && paragraphGap <= 80 && imageMaxHeight >= 16 && imageMaxHeight <= 1024;
@@ -62,9 +84,10 @@ int digit(wchar_t ch) {
  * @return 数值，格式不符时返回负一。
  */
 int number(const std::wstring& text) {
-    if (text.empty() || text.size() > 4 || (text.size() > 1 && text.front() == L'0')) return -1;
+    if (text.empty() || text.size() > 4 || (text.size() > 1 && text[0] == L'0')) return -1;
     int n = 0;
-    for (auto ch : text) {
+    for (size_t i = 0; i < text.size(); ++i) {
+        const wchar_t ch = text[i];
         if (ch < L'0' || ch > L'9') return -1;
         n = n * 10 + ch - L'0';
     }
@@ -92,8 +115,15 @@ bool rgb(const std::wstring& text, unsigned& color) {
 
 // 仅允许一层对象，值只能是短字符串或无符号十进制整数。
 struct Reader {
+    /**
+     * @brief 从样式表开头读取字段。
+     *
+     * @param source 生命周期覆盖当前读取过程的样式表。
+     */
+    explicit Reader(const std::wstring& source) : data(source), pos(0) {}
+
     const std::wstring& data; ///< 当前样式表，生命周期由调用者维护。
-    size_t pos = 0; ///< 下一待处理字符位置。
+    size_t pos; ///< 下一待处理字符位置。
 
     /**
      * @brief 跳过空白并尝试消费指定字符。
@@ -153,10 +183,10 @@ bool ReadSheet(const std::string& json, Attributes& fields) {
     if (json.empty() || json.size() > 16384 || json.find('\0') != std::string::npos) return false;
     std::wstring text(json.size(), L' ');
     int count = MultiByteToWideChar(CP_UTF8, MB_ERR_INVALID_CHARS, json.data(),
-        static_cast<int>(json.size()), text.data(), static_cast<int>(text.size()));
+        static_cast<int>(json.size()), &text[0], static_cast<int>(text.size()));
     if (!count) return false;
     text.resize(count);
-    Reader r{text};
+    Reader r(text);
     if (text[0] == 0xfeff) ++r.pos;
     if (!r.take(L'{')) return false;
     Attributes result;
@@ -173,7 +203,7 @@ bool ReadSheet(const std::string& json, Attributes& fields) {
                 value += text[r.pos++];
             if (number(value) < 0) return false;
         }
-        if (!result.emplace(key, value).second || result.size() > 24) return false;
+        if (!result.insert(std::make_pair(key, value)).second || result.size() > 24) return false;
     } while (r.take(L','));
     if (!r.take(L'}') || r.take(L',') || r.pos != text.size() || result[L"schema"] != L"1") return false;
     result.erase(L"schema");
@@ -190,7 +220,9 @@ bool ReadSheet(const std::string& json, Attributes& fields) {
  */
 bool Overlay(const Attributes& fields, MarkdownStyle& target) {
     auto s = target;
-    for (const auto& [k, v] : fields) {
+    for (Attributes::const_iterator it = fields.begin(); it != fields.end(); ++it) {
+        const std::wstring& k = it->first;
+        const std::wstring& v = it->second;
         if (k == L"base") {
             if (v != L"A" && v != L"B") return false;
         } else if (k == L"fontFamily") s.fontFamily = v;

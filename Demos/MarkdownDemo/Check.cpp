@@ -1,4 +1,4 @@
-#include <cstdio>
+﻿#include <cstdio>
 #include "Sample.h"
 
 using namespace DuiLib;
@@ -12,13 +12,24 @@ using namespace DuiLib;
 static int Models() {
     CMarkdownUI defaults;
     CHECK(!defaults.IsSmoothRendering());
+    defaults.SetAttribute(L"mdfontsize", L"28");
+    defaults.SetAttribute(L"mdcolor", L"#123456");
+    CHECK(defaults.GetMarkdownStyle().color == 0xff123456);
+    defaults.SetAttribute(L"mdlineheight", L"48");
+    CHECK(defaults.GetMarkdownStyle().fontSize == 28 && defaults.GetMarkdownStyle().lineHeight == 48);
+    defaults.SetAttribute(L"mdfontsize", L"bad");
+    defaults.SetAttribute(L"mdlineheight", L"50");
+    CHECK(defaults.GetMarkdownStyle().lineHeight == 50);
     Markdown::Document doc;
     CHECK(Markdown::Parse(Sample::article, doc));
     CHECK(doc.blocks.front().level == 1);
     CHECK(doc.text.find(L"1. 打开路线库") != std::wstring::npos);
     CHECK(doc.text.find(L"2. 点击离线保存") != std::wstring::npos);
     CHECK(doc.text.find(L"**") == std::wstring::npos);
-    for (auto& b : doc.blocks) CHECK(b.start <= b.end && b.end <= long(doc.text.size()));
+    for (size_t i = 0; i < doc.blocks.size(); ++i) {
+        const Markdown::Block& b = doc.blocks[i];
+        CHECK(b.start <= b.end && b.end <= long(doc.text.size()));
+    }
     CHECK(Markdown::Parse(L"文本 **粗体** ~~旧~~ *斜体* \xD83D\xDE80 [前往](routes)", doc));
     CHECK(doc.runs.size() == 4 && doc.runs.back().link == L"routes");
     CHECK(doc.text.substr(doc.runs.back().start, 2) == L"前往");
@@ -41,7 +52,7 @@ static int Models() {
  * @return 验证通过时为零。
  */
 static int Sampling(CMarkdownUI* view) {
-    const RECT full{17, 29, 497, 749}, patch{72, 49, 210, 71};
+    const RECT full = {17, 29, 497, 749}, patch = {72, 49, 210, 71};
     view->SetPos(full);
     view->HomeUp();
     const auto origin = view->GetCharPos(3);
@@ -95,9 +106,12 @@ static int Native(HWND window, const wchar_t* path) {
     view->SetAttribute(L"mdsmooth", L"invalid");
     CHECK(!view->IsSmoothRendering());
     view->SetSmoothRendering(true);
-    view->SetPos({0,0,480,600});
+    CHECK(view->GetInterface(L"Markdown") == view);
+    CHECK(view->GetInterface(DUI_CTR_RICHEDIT) != NULL);
+    const RECT initial = {0,0,480,600};
+    view->SetPos(initial);
     const long before = view->GetTextLength();
-    LRESULT ignored{};
+    LRESULT ignored = 0;
     view->TxSendMessage(WM_CHAR, L'X', 0, &ignored);
     CHECK(view->GetTextLength() == before);
     auto text = std::wstring(view->GetText().GetData());
@@ -112,13 +126,15 @@ static int Native(HWND window, const wchar_t* path) {
     CHECK(view->GetMarkdownStyle().fontSize == 14);
     CHECK(view->LoadStyleSheet(path));
     CHECK(view->GetMarkdownStyle().fontSize == 18);
-    CHARRANGE range{};
+    CHARRANGE range = {};
     view->GetSel(range);
     CHECK(range.cpMin == 0 && range.cpMax == 15);
-    for (auto bad : {"{}", "{\"schema\":2}", "{\"schema\":1,\"color\":\"red\"}",
+    const char* const invalidSheets[] = {"{}", "{\"schema\":2}", "{\"schema\":1,\"color\":\"red\"}",
         "{\"schema\":1,\"schema\":1}", "{\"schema\":1,\"fontSize\":60}",
         "{\"schema\":1,\"lineHeight\":1}", "{\"schema\":1,\"url\":\"bad\"}",
-        "{\"schema\":1,\"fontSize\":\"18\"}", "{\"schema\":1}{}", "\xff"}) {
+        "{\"schema\":1,\"fontSize\":\"18\"}", "{\"schema\":1}{}", "\xff"};
+    for (size_t n = 0; n < _countof(invalidSheets); ++n) {
+        const char* bad = invalidSheets[n];
         CHECK(!view->SetStyleSheet(bad));
         CHECK(view->GetMarkdownStyle().fontSize == 18);
     }
@@ -131,7 +147,8 @@ static int Native(HWND window, const wchar_t* path) {
     long link = static_cast<long>(text.find(L"路线库"));
     CHECK(link > 0);
     view->SetSel(link,link+3);
-    CHARFORMAT2 format{};
+    CHARFORMAT2 format;
+    ZeroMemory(&format, sizeof(format));
     format.cbSize = sizeof(format);
     view->GetSelectionCharFormat(format);
     CHECK(format.dwEffects & CFE_LINK);
@@ -140,8 +157,9 @@ static int Native(HWND window, const wchar_t* path) {
     const auto pt = view->GetCharPos(link + 1);
     std::wstring target;
     view->SetLinkHandler([&target](const std::wstring& url) { target = url; });
-    ENLINK event{};
-    event.chrg = {link,link+3};
+    ENLINK event = {};
+    event.chrg.cpMin = link;
+    event.chrg.cpMax = link + 3;
     event.msg = WM_LBUTTONDOWN;
     event.lParam = MAKELPARAM(pt.x + 1, pt.y + 5);
     view->OnTxNotify(EN_LINK, &event);
@@ -159,14 +177,18 @@ static int Native(HWND window, const wchar_t* path) {
     view->TxSendMessage(WM_LBUTTONDOWN, MK_LBUTTON, location, &ignored);
     view->TxSendMessage(WM_LBUTTONUP, 0, location, &ignored);
     CHECK(target == L"routes");
-    view->SetLinkHandler({});
+    view->SetLinkHandler(CMarkdownUI::LinkHandler());
     view->HomeUp();
     CHECK(view->IsSmoothRendering());
     CHECK(Sampling(view) == 0);
-    for (int dpi : {96,120,144,192}) {
+    const int dpis[] = {96, 120, 144, 192};
+    const int widths[] = {360, 480};
+    for (size_t di = 0; di < _countof(dpis); ++di) {
+        const int dpi = dpis[di];
         manager.GetDPIObj()->SetScale(dpi);
-        for (int width : {360,480}) {
-            RECT rc{0,0,MulDiv(width,dpi,96),MulDiv(width == 480 ? 720 : 850,dpi,96)};
+        for (size_t wi = 0; wi < _countof(widths); ++wi) {
+            const int width = widths[wi];
+            RECT rc = {0,0,MulDiv(width,dpi,96),MulDiv(width == 480 ? 720 : 850,dpi,96)};
             view->SetPos(rc);
             view->HomeUp();
             Gdiplus::Bitmap bitmap(rc.right,rc.bottom,PixelFormat24bppRGB);
@@ -178,24 +200,26 @@ static int Native(HWND window, const wchar_t* path) {
             CHECK(bitmap.GetPixel(4,4,&pixel) == Gdiplus::Ok && pixel.GetR() == 255);
             wchar_t filename[64];
             swprintf_s(filename,L"preview-%d-%d.png",width,dpi);
-            const CLSID png{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
+            const CLSID png = {0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
             CHECK(bitmap.Save(filename,&png) == Gdiplus::Ok);
             fprintf(stderr, "width=%d dpi=%d lines=%d\n",width,dpi,view->GetLineCount());
         }
     }
     manager.GetDPIObj()->SetScale(96);
-    view->SetPos({0,0,480,720});
+    const RECT page = {0,0,480,720};
+    view->SetPos(page);
     CHECK(view->SetMarkdownStyle(MarkdownStyle::PresetB()));
     view->HomeUp();
     Gdiplus::Bitmap compact(480,720,PixelFormat24bppRGB);
     Gdiplus::Graphics compactCanvas(&compact);
     HDC compactDC = compactCanvas.GetHDC();
-    CHECK(view->Paint(compactDC, {0,0,480,720}));
+    CHECK(view->Paint(compactDC, page));
     compactCanvas.ReleaseHDC(compactDC);
-    const CLSID encoder{0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
+    const CLSID encoder = {0x557cf406,0x1a04,0x11d3,{0x9a,0x73,0,0,0xf8,0x1e,0xf3,0x2e}};
     CHECK(compact.Save(L"compact.png",&encoder) == Gdiplus::Ok);
     view->ClearMarkdownStyle();
-    view->SetPos({0,0,360,180});
+    const RECT smallPage = {0,0,360,180};
+    view->SetPos(smallPage);
     view->EndDown();
     const auto scrolled = view->GetScrollPos().cy;
     CHECK(scrolled > 0);
@@ -207,14 +231,47 @@ static int Native(HWND window, const wchar_t* path) {
     CHECK(view->GetScrollPos().cy == 0);
     view->SetText(L"**短文**");
     CHECK(view->GetTextLength() == 2);
-    CHECK(view->SetStyleSheet(R"({"schema":1,"fontFamily":"微软雅黑","color":"#1a2b3c","h1":30})"));
+    CHECK(view->SetStyleSheet("{\"schema\":1,\"fontFamily\":\"\xe5\xbe\xae\xe8\xbd\xaf\xe9\x9b\x85\xe9\xbb\x91\",\"color\":\"#1a2b3c\",\"h1\":30}"));
     const auto& style = view->GetMarkdownStyle();
     CHECK(style.fontFamily == L"微软雅黑" && style.color == 0xff1a2b3c && style.headings.front() == 30);
-    CHECK(!view->SetStyleSheet(R"({"schema":1,"h1":999})"));
+    CHECK(!view->SetStyleSheet("{\"schema\":1,\"h1\":999}"));
     CHECK(style.headings.front() == 30);
     CHECK(view->SetMarkdown(L"![alt](lake)"));
-    view->SetImageProvider({});
+    view->SetImageProvider(CMarkdownUI::ImageProvider());
     CHECK(std::wstring(view->GetText().GetData()) == L"alt");
+    // RichEdit 可能将连续的两个链接合为同一个 EN_LINK 范围。
+    CHECK(view->SetMarkdown(L"[甲](first)[乙](second)"));
+    view->SetLinkHandler([&target](const std::wstring& url) { target = url; });
+    const POINT second = view->GetCharPos(1);
+    event.chrg.cpMin = 0;
+    event.chrg.cpMax = 2;
+    event.lParam = MAKELPARAM(second.x + 1, second.y + 5);
+    event.msg = WM_LBUTTONDOWN;
+    view->OnTxNotify(EN_LINK, &event);
+    event.msg = WM_LBUTTONUP;
+    view->OnTxNotify(EN_LINK, &event);
+    CHECK(target == L"second");
+    view->SetLinkHandler(CMarkdownUI::LinkHandler());
+
+    view->SetAttribute(L"mdcolor", L"invalid");
+    CHECK(view->SetStyleSheet("{\"schema\":1,\"accent\":\"#134579\"}"));
+    CHECK(view->GetMarkdownStyle().accent == 0xff134579);
+    Markdown::Document prepared;
+    CHECK(Markdown::Parse(L"**已解析**", prepared));
+    view->SetSel(0, 2);
+    view->SetParsedDocument(std::move(prepared));
+    view->GetSel(range);
+    CHECK(range.cpMin == 0 && range.cpMax == 0 && view->GetScrollPos().cy == 0);
+    CHECK(!view->SetMarkdown(std::wstring(1024*1024+1, L'x')));
+    CHECK(std::wstring(view->GetText().GetData()) == L"已解析");
+    CHECK(Markdown::Parse(L"# 错误标题", prepared));
+    prepared.blocks[0].level = 0;
+    view->SetParsedDocument(prepared);
+    CHECK(std::wstring(view->GetText().GetData()) == L"已解析");
+    CHECK(Markdown::Parse(L"**无效区间**", prepared));
+    prepared.runs[0].end += 1;
+    view->SetParsedDocument(prepared);
+    CHECK(std::wstring(view->GetText().GetData()) == L"已解析");
     CHECK(view->SetMarkdown(L"短文") && view->GetTextLength() == 2);
     CHECK(view->SetMarkdown(L"") && view->GetTextLength() == 0);
     return 0;

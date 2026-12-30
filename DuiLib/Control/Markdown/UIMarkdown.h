@@ -1,16 +1,22 @@
-#pragma once
+﻿#pragma once
 #include "MarkdownParser.h"
 #include "MarkdownStyle.h"
 #include <functional>
 #include <memory>
-#include <optional>
 #include <UIlib.h>
 
 namespace DuiLib {
 class CMarkdownUI : public CRichEditUI {
 public:
-    using LinkHandler = std::function<void(const std::wstring&)>;
-    using ImageProvider = std::function<std::shared_ptr<Gdiplus::Image>(const std::wstring&)>;
+    /**
+     * @brief 为 DuiLib 工厂创建一个可交给控件树管理的阅读器。
+     *
+     * @return 新创建的控件。
+     */
+    DECLARE_DUICONTROL(CMarkdownUI)
+
+    typedef std::function<void(const std::wstring&)> LinkHandler;
+    typedef std::function<std::shared_ptr<Gdiplus::Image>(const std::wstring&)> ImageProvider;
 
     /**
      * @brief 创建只读多行控件并启用自动换行。
@@ -22,12 +28,20 @@ public:
      *
      * @return Markdown 控件名。
      */
-    LPCTSTR GetClass() const override;
+    virtual LPCTSTR GetClass() const;
+
+    /**
+     * @brief 接受 Markdown 类型查询，并保留父类的 RichEdit 接口。
+     *
+     * @param name 控件接口名称。
+     * @return 匹配的接口指针或空指针。
+     */
+    virtual LPVOID GetInterface(LPCTSTR name);
 
     /**
      * @brief 初始化底层文本服务并加载可能预置的文档。
      */
-    void DoInit() override;
+    virtual void DoInit();
 
     /**
      * @brief 解析并整体替换当前文档。
@@ -40,7 +54,7 @@ public:
     /**
      * @brief 在控件所属线程接收已在后台解析的文档，仅执行排版和显示。
      *
-     * @param document 已通过解析校验的只读排版模型。
+     * @param document 已通过解析校验的只读排版模型。区间或标题级别无效时保留原文。
      */
     void SetParsedDocument(Markdown::Document document);
 
@@ -49,7 +63,7 @@ public:
      *
      * @param text Markdown 原文，空指针表示清空。
      */
-    void SetText(LPCTSTR text) override;
+    virtual void SetText(LPCTSTR text);
 
     /**
      * @brief 读取当前生效的样式。
@@ -128,7 +142,7 @@ public:
      * @param stop 停止绘制的控件。
      * @return 是否继续绘制。
      */
-    bool DoPaint(HDC dc, const RECT& paint, CControlUI* stop) override;
+    virtual bool DoPaint(HDC dc, const RECT& paint, CControlUI* stop);
 
     /**
      * @brief 处理 Markdown 专属属性并转发公共属性。
@@ -136,7 +150,7 @@ public:
      * @param name XML 属性名称。
      * @param value XML 属性值。
      */
-    void SetAttribute(LPCTSTR name, LPCTSTR value) override;
+    virtual void SetAttribute(LPCTSTR name, LPCTSTR value);
 
     /**
      * @brief 响应布局和 DPI 变化。
@@ -144,14 +158,14 @@ public:
      * @param rc 新的客户区坐标。
      * @param invalidate 是否请求重绘。
      */
-    void SetPos(RECT rc, bool invalidate = true) override;
+    virtual void SetPos(RECT rc, bool invalidate = true);
 
     /**
      * @brief 先画引用、代码块背景与图片，再由文本服务绘制文字。
      *
      * @param dc 当前设备上下文。
      */
-    void PaintBkColor(HDC dc) override;
+    virtual void PaintBkColor(HDC dc);
 
     /**
      * @brief 处理原生链接通知并避免拖选误触。
@@ -159,7 +173,7 @@ public:
      * @param code RichEdit 通知类型。
      * @param payload 通知附加信息。
      */
-    void OnTxNotify(DWORD code, void* payload) override;
+    virtual void OnTxNotify(DWORD code, void* payload);
 
 private:
     /**
@@ -209,18 +223,20 @@ private:
 
     Markdown::Document document_; ///< 当前文档和排版索引。
     Markdown::Attributes xml_; ///< 控件级样式属性。
+    Markdown::Attributes pendingMetrics_; ///< 等待另一项配对的字号或行高，不参与当前排版。
     Markdown::Attributes sheet_; ///< 最近一次有效的样式表。
-    std::optional<MarkdownStyle> override_; ///< 宿主显式覆盖，可撤销。
+    bool hasOverride_; ///< 当前是否存在完整的宿主样式覆盖。
+    MarkdownStyle override_; ///< 宿主显式覆盖，可撤销。
     MarkdownStyle style_; ///< 当前实际生效的样式。
     LinkHandler onLink_; ///< 宿主处理链接点击的回调。
     ImageProvider provider_; ///< 只查询宿主图片缓存的回调。
     std::map<long, std::shared_ptr<Gdiplus::Image>> images_; ///< 按段落起始位置持有图片。
-    int width_ = 0; ///< 上次布局宽度，设备像素。
-    int dpi_ = 96; ///< 窗口每英寸像素数。
-    int dcDpi_ = 96; ///< 文本服务设备上下文每英寸像素数。
-    bool smooth_ = false; ///< 是否启用平滑绘制。
-    bool busy_ = false; ///< 防止格式更新期间递归重排。
-    long pressed_ = -1; ///< 按下链接的起点，负一表示未按下。
-    POINT down_{}; ///< 按下时的客户区坐标，设备像素。
+    int width_; ///< 上次布局宽度，设备像素。
+    int dpi_; ///< 窗口每英寸像素数。
+    int dcDpi_; ///< 文本服务设备上下文每英寸像素数。
+    bool smooth_; ///< 是否启用平滑绘制。
+    bool busy_; ///< 防止格式更新期间递归重排。
+    long pressed_; ///< 按下链接的起点，负一表示未按下。
+    POINT down_; ///< 按下时的客户区坐标，设备像素。
 };
 }

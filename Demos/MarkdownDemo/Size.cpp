@@ -1,4 +1,4 @@
-#include "UIMarkdown.h"
+﻿#include "UIMarkdown.h"
 
 /**
  * @brief 以相同静态链接设置测量 RichEdit、Markdown 和完整样式适配路径。
@@ -10,10 +10,10 @@
 int wmain(int argc, wchar_t** argv) {
     DuiLib::CPaintManagerUI::SetInstance(GetModuleHandle(nullptr));
 #ifdef PROBE_Baseline
-    auto view = std::make_unique<DuiLib::CRichEditUI>();
+    std::unique_ptr<DuiLib::CRichEditUI> view(new DuiLib::CRichEditUI);
     view->SetText(argv[0]);
 #else
-    auto view = std::make_unique<DuiLib::CMarkdownUI>();
+    std::unique_ptr<DuiLib::CMarkdownUI> view(new DuiLib::CMarkdownUI);
     view->SetMarkdown(argv[0]);
 #ifdef PROBE_Full
     if (argc > 1) view->LoadStyleSheet(argv[1]);

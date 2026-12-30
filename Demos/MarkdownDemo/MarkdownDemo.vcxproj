@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<Project DefaultTargets="Build" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+<Project DefaultTargets="Build" ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup Label="ProjectConfigurations">
     <ProjectConfiguration Include="Debug|Win32"><Configuration>Debug</Configuration><Platform>Win32</Platform></ProjectConfiguration>
     <ProjectConfiguration Include="Debug|x64"><Configuration>Debug</Configuration><Platform>x64</Platform></ProjectConfiguration>
@@ -9,53 +9,107 @@
   <PropertyGroup Label="Globals">
     <ProjectGuid>{BF83A75C-B980-47FF-9C83-877FEDD850C3}</ProjectGuid>
     <Keyword>Win32Proj</Keyword>
-    <WindowsTargetPlatformVersion>10.0</WindowsTargetPlatformVersion>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.Default.props" />
   <PropertyGroup Label="Configuration">
     <ConfigurationType>Application</ConfigurationType>
     <CharacterSet>Unicode</CharacterSet>
-    <PlatformToolset>v143</PlatformToolset>
+    <PlatformToolset>v100</PlatformToolset>
     <UseDebugLibraries Condition="'$(Configuration)'=='Debug'">true</UseDebugLibraries>
     <UseDebugLibraries Condition="'$(Configuration)'=='Release'">false</UseDebugLibraries>
   </PropertyGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.props" />
   <PropertyGroup>
     <DuiRoot>$(ProjectDir)..\..\DuiLib</DuiRoot>
-    <MarkdownRoot>$(ProjectDir)..\..\Extensions\Markdown</MarkdownRoot>
+    <MarkdownRoot>$(DuiRoot)\Control\Markdown</MarkdownRoot>
     <OutDir>$(ProjectDir)build\$(Platform)\$(Configuration)\</OutDir>
     <IntDir>$(OutDir)obj\</IntDir>
   </PropertyGroup>
   <ItemDefinitionGroup>
     <ClCompile>
       <AdditionalIncludeDirectories>$(DuiRoot);$(MarkdownRoot);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <PreprocessorDefinitions>UILIB_STATIC;MD4C_USE_UTF16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
-      <LanguageStandard>stdcpp17</LanguageStandard>
+      <PreprocessorDefinitions>UILIB_STATIC;%(PreprocessorDefinitions)</PreprocessorDefinitions>
       <ExceptionHandling>Sync</ExceptionHandling>
+      <MinimalRebuild Condition="'$(PlatformToolset)'=='v100' and '$(Configuration)'=='Debug'">false</MinimalRebuild>
       <MultiProcessorCompilation>true</MultiProcessorCompilation>
+      <AdditionalOptions Condition="'$(PlatformToolset)'=='v143' or '$(PlatformToolset)'=='v145'">/source-charset:.936 %(AdditionalOptions)</AdditionalOptions>
       <Optimization Condition="'$(Configuration)'=='Release'">MaxSpeed</Optimization>
       <Optimization Condition="'$(Configuration)'=='Debug'">Disabled</Optimization>
+      <DebugInformationFormat Condition="'$(Configuration)'=='Debug'">ProgramDatabase</DebugInformationFormat>
     </ClCompile>
     <Link>
       <SubSystem>Windows</SubSystem>
+      <GenerateDebugInformation Condition="'$(Configuration)'=='Debug'">true</GenerateDebugInformation>
       <AdditionalDependencies>gdiplus.lib;comctl32.lib;shlwapi.lib;xmllite.lib;ole32.lib;oleaut32.lib;imm32.lib;winmm.lib;msimg32.lib;uuid.lib;windowscodecs.lib;%(AdditionalDependencies)</AdditionalDependencies>
     </Link>
     <PostBuildEvent>
       <Command>copy /Y "$(ProjectDir)theme.json" "$(OutDir)theme.json"</Command>
     </PostBuildEvent>
   </ItemDefinitionGroup>
+  <Import Project="$(MarkdownRoot)\Markdown.props" />
   <ItemGroup>
-    <ClCompile Include="$(DuiRoot)\Control\*.cpp;$(DuiRoot)\Core\*.cpp;$(DuiRoot)\Layout\*.cpp;$(DuiRoot)\Utils\*.cpp">
-      <AdditionalOptions>/source-charset:.936 %(AdditionalOptions)</AdditionalOptions>
-      <LanguageStandard>stdcpp14</LanguageStandard>
-    </ClCompile>
-    <ClCompile Include="Demo.cpp;$(MarkdownRoot)\MarkdownParser.cpp;$(MarkdownRoot)\MarkdownStyle.cpp;$(MarkdownRoot)\UIMarkdown.cpp;$(MarkdownRoot)\md4c\md4c.c">
-      <AdditionalIncludeDirectories>$(MarkdownRoot);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
-      <ExternalWarningLevel>TurnOffAllWarnings</ExternalWarningLevel>
-      <AdditionalOptions>/utf-8 /external:I&quot;$(DuiRoot)&quot; %(AdditionalOptions)</AdditionalOptions>
-    </ClCompile>
-    <ClInclude Include="Sample.h;$(MarkdownRoot)\*.h;$(MarkdownRoot)\md4c\md4c.h" />
+    <ClCompile Include="Demo.cpp" />
+    <ClCompile Include="NoticeWindow.cpp" />
+    <ClInclude Include="NoticeWindow.h" />
+    <ClInclude Include="Sample.h" />
     <None Include="theme.json" />
+  </ItemGroup>
+  <ItemGroup>
+    <ClCompile Include="$(DuiRoot)\Control\UIActiveX.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIAnimation.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIButton.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIColorPalette.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UICombo.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIComboBox.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIDateTime.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIEdit.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIFadeButton.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIFlash.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIGifAnim.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIGifAnimEx.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIGroupBox.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIHotKey.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIIPAddress.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIIPAddressEx.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UILabel.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIList.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIListEx.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UILoading.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIMenu.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIOption.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIPageControl.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIProgress.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIRichEdit.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIRing.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIRollText.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIScrollBar.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UISlider.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIText.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UITreeView.cpp" />
+    <ClCompile Include="$(DuiRoot)\Control\UIWebBrowser.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\ControlFactory.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\UIBase.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\UIContainer.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\UIControl.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\UIDlgBuilder.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\UIManager.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\UIMarkup.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\UIRender.cpp" />
+    <ClCompile Include="$(DuiRoot)\Core\UIResourceManager.cpp" />
+    <ClCompile Include="$(DuiRoot)\Layout\UIAnimationTabLayout.cpp" />
+    <ClCompile Include="$(DuiRoot)\Layout\UIChildLayout.cpp" />
+    <ClCompile Include="$(DuiRoot)\Layout\UIHorizontalLayout.cpp" />
+    <ClCompile Include="$(DuiRoot)\Layout\UITabLayout.cpp" />
+    <ClCompile Include="$(DuiRoot)\Layout\UITileLayout.cpp" />
+    <ClCompile Include="$(DuiRoot)\Layout\UIVerticalLayout.cpp" />
+    <ClCompile Include="$(DuiRoot)\Utils\DPI.cpp" />
+    <ClCompile Include="$(DuiRoot)\Utils\DragDropImpl.cpp" />
+    <ClCompile Include="$(DuiRoot)\Utils\TrayIcon.cpp" />
+    <ClCompile Include="$(DuiRoot)\Utils\UIDelegate.cpp" />
+    <ClCompile Include="$(DuiRoot)\Utils\UIShadow.cpp" />
+    <ClCompile Include="$(DuiRoot)\Utils\unzip.cpp" />
+    <ClCompile Include="$(DuiRoot)\Utils\Utils.cpp" />
+    <ClCompile Include="$(DuiRoot)\Utils\WinImplBase.cpp" />
   </ItemGroup>
   <Import Project="$(VCTargetsPath)\Microsoft.Cpp.targets" />
 </Project>

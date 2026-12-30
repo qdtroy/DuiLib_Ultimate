@@ -1,9 +1,10 @@
-#include "Sample.h"
+﻿#include "Sample.h"
+#include "NoticeWindow.h"
 #include <commdlg.h>
 
 namespace {
 using namespace DuiLib;
-enum Command { Comfort = 1, Compact, Theme, Reset, Smooth };
+enum Command { Comfort = 1, Compact, Theme, Reset, Smooth, LightNotice, DarkNotice };
 
 /**
  * @brief 转发窗口事件并演示在同一份正文上热切换样式。
@@ -21,6 +22,10 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
         auto view = static_cast<CMarkdownUI*>(manager->FindControl(L"doc"));
         if (msg == WM_COMMAND && view) {
             switch (LOWORD(wp)) {
+            case LightNotice:
+            case DarkNotice:
+                Sample::ShowNotices(window, LOWORD(wp) == DarkNotice, false);
+                break;
             case Comfort: view->SetMarkdownStyle(MarkdownStyle::PresetA()); break;
             case Compact: view->SetMarkdownStyle(MarkdownStyle::PresetB()); break;
             case Reset: view->ClearMarkdownStyle(); view->SetStyleSheet(""); break;
@@ -31,8 +36,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
                 DrawMenuBar(window);
                 break;
             case Theme: {
-                wchar_t path[MAX_PATH]{};
-                OPENFILENAME ofn{};
+                wchar_t path[MAX_PATH] = {};
+                OPENFILENAME ofn = {};
                 ofn.lStructSize = sizeof(ofn);
                 ofn.hwndOwner = window;
                 ofn.lpstrFile = path;
@@ -48,7 +53,7 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
             }
             return 0;
         }
-        LRESULT result{};
+        LRESULT result = 0;
         if (manager->MessageHandler(msg, wp, lp, result)) return result;
     }
     return DefWindowProc(window, msg, wp, lp);
@@ -66,8 +71,8 @@ LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
 int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
     SetProcessDPIAware();
     OleInitialize(nullptr);
-    CPaintManagerUI::SetInstance(instance);
-    WNDCLASS wc{};
+    DuiLib::CPaintManagerUI::SetInstance(instance);
+    WNDCLASS wc = {};
     wc.hInstance = instance;
     wc.lpfnWndProc = WindowProc;
     wc.hCursor = LoadCursor(nullptr, IDC_ARROW);
@@ -79,6 +84,10 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
     AppendMenu(menu, MF_STRING, Theme, L"加载样式表…");
     AppendMenu(menu, MF_STRING, Reset, L"恢复默认");
     AppendMenu(menu, MF_STRING, Smooth, L"平滑渲染：开");
+    HMENU notices = CreatePopupMenu();
+    AppendMenu(notices, MF_STRING, LightNotice, L"浅色主题");
+    AppendMenu(notices, MF_STRING, DarkNotice, L"深色主题");
+    AppendMenu(menu, MF_POPUP, reinterpret_cast<UINT_PTR>(notices), L"通知中心示例");
     HWND window = CreateWindow(wc.lpszClassName,L"CMarkdownUI · 离线地图快速入门",
         WS_OVERLAPPEDWINDOW, CW_USEDEFAULT,CW_USEDEFAULT,600,790,nullptr,menu,instance,nullptr);
     if (!window) return 2;
@@ -91,8 +100,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
             MessageBox(window, url.c_str(), L"宿主收到链接事件", MB_OK);
         });
         SetWindowLongPtr(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&manager));
-        if (wcscmp(command, L"--smoke") == 0) {
-            RECT client{};
+        if (wcscmp(command, L"--check-notices") == 0) {
+            if (!Sample::ShowNotices(window, false, true)) return 10;
+            if (!Sample::ShowNotices(window, true, true)) return 11;
+            PostMessage(window, WM_CLOSE, 0, 0);
+        } else if (wcscmp(command, L"--smoke") == 0) {
+            RECT client = {};
             GetClientRect(window, &client);
             manager.GetRoot()->SetPos(client);
             if (!view->IsSmoothRendering()) return 6;
@@ -107,9 +120,9 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
             if (!view->IsSmoothRendering()) return 9;
             PostMessage(window, WM_CLOSE, 0, 0);
         } else ShowWindow(window, show);
-        CPaintManagerUI::MessageLoop();
+        DuiLib::CPaintManagerUI::MessageLoop();
     }
-    CPaintManagerUI::Term();
+    DuiLib::CPaintManagerUI::Term();
     OleUninitialize();
     return 0;
 }

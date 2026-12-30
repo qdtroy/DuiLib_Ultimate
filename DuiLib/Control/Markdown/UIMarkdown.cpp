@@ -1,4 +1,4 @@
-#include <algorithm>
+﻿#include <algorithm>
 #include <fstream>
 #include <utility>
 #include "UIMarkdown.h"
@@ -6,6 +6,13 @@
 #include <textserv.h>
 
 namespace DuiLib {
+/**
+ * @brief 实现工厂创建函数，交由宿主按需注册。
+ *
+ * @return 新创建的 Markdown 控件。
+ */
+IMPLEMENT_DUICONTROL(CMarkdownUI)
+
 /**
  * @brief 将不透明 ARGB 转换成 RichEdit 的颜色。
  *
@@ -19,23 +26,38 @@ static COLORREF ToColor(unsigned argb) {
 /**
  * @brief 创建只读多行控件并启用自动换行。
  */
-CMarkdownUI::CMarkdownUI() {
+CMarkdownUI::CMarkdownUI()
+    : hasOverride_(false), width_(0), dpi_(96), dcDpi_(96),
+      smooth_(false), busy_(false), pressed_(-1), down_() {
     SetMultiLine(true);
     SetRich(true);
     SetReadOnly(true);
     SetWordWrap(true);
     SetTransparent(true);
     SetWinStyle(GetWinStyle() | WS_VSCROLL | ES_AUTOVSCROLL | ES_READONLY);
-    SetInset({30, 12, 30, 12});
+    RECT inset = {30, 12, 30, 12};
+    SetInset(inset);
 }
 
 /**
- * @brief 返回 XML 类名。
+ * @brief 返回控件运行时类名。
  *
  * @return Markdown 控件名。
  */
 LPCTSTR CMarkdownUI::GetClass() const {
-    return L"Markdown";
+    return L"MarkdownUI";
+}
+
+/**
+ * @brief 提供 Markdown 类型查询，并兼容 RichEdit 的既有接口。
+ *
+ * @param name 需要查询的接口名称。
+ * @return 接口指针，未知名称返回空指针。
+ */
+LPVOID CMarkdownUI::GetInterface(LPCTSTR name) {
+    if (!name) return NULL;
+    if (_tcscmp(name, _T("Markdown")) == 0) return static_cast<CMarkdownUI*>(this);
+    return CRichEditUI::GetInterface(name);
 }
 
 /**
@@ -66,12 +88,43 @@ bool CMarkdownUI::SetMarkdown(const std::wstring& source) {
 }
 
 /**
+ * @brief 在改动阅读器前核对外部文档的标题级别与 UTF-16 区间。
+ *
+ * @param document 由宿主转交的解析结果。
+ * @return 所有段落和行内格式均可用于当前文档时为真。
+ */
+static bool ValidRanges(const Markdown::Document& document) {
+    if (document.text.size() > LONG_MAX || document.blocks.size() > 8192 ||
+        document.runs.size() > 32768) return false;
+    long previous = 0;
+    size_t index = 0;
+    for (size_t i = 0; i < document.blocks.size(); ++i) {
+        const Markdown::Block& block = document.blocks[i];
+        if (block.start < previous || block.end < block.start ||
+            static_cast<size_t>(block.end) > document.text.size()) return false;
+        if (block.kind == Markdown::Kind::Heading && (block.level < 1 || block.level > 6)) return false;
+        previous = block.start;
+        while (index < document.runs.size() && document.runs[index].start < block.end) {
+            const Markdown::Run& run = document.runs[index++];
+            if (run.start < previous || run.end <= run.start || run.end > block.end) return false;
+            previous = run.end;
+        }
+        previous = block.end;
+    }
+    return index == document.runs.size() && static_cast<size_t>(previous) == document.text.size();
+}
+
+/**
  * @brief 将后台准备的段落和样式区间移入控件，重置选区与滚动位置。
  *
  * @param document 已完成解析的文档。
  */
 void CMarkdownUI::SetParsedDocument(Markdown::Document document) {
-    document_ = std::move(document);
+    if (!ValidRanges(document)) return;
+    // v100 不会为 Document 隐式生成移动赋值，逐项交换以避免复制正文。
+    document_.text.swap(document.text);
+    document_.blocks.swap(document.blocks);
+    document_.runs.swap(document.runs);
     pressed_ = -1;
     RefreshImages();
     if (m_pTwh) { SetSel(0, 0); HomeUp(); }
@@ -104,6 +157,7 @@ const MarkdownStyle& CMarkdownUI::GetMarkdownStyle() const {
 bool CMarkdownUI::SetMarkdownStyle(const MarkdownStyle& style) {
     if (!style.IsValid()) return false;
     override_ = style;
+    hasOverride_ = true;
     ApplyStyle();
     return true;
 }
@@ -112,7 +166,7 @@ bool CMarkdownUI::SetMarkdownStyle(const MarkdownStyle& style) {
  * @brief 撤销 C++ 样式覆盖并重新合成其他样式。
  */
 void CMarkdownUI::ClearMarkdownStyle() {
-    override_.reset();
+    hasOverride_ = false;
     ApplyStyle();
 }
 
@@ -141,7 +195,7 @@ bool CMarkdownUI::LoadStyleSheet(const std::wstring& path) {
     std::ifstream file(path.c_str(), std::ios::binary);
     if (!file) return false;
     std::string data(16385, '\0');
-    file.read(data.data(), static_cast<std::streamsize>(data.size()));
+    file.read(&data[0], static_cast<std::streamsize>(data.size()));
     if (file.bad() || !file.gcount() || file.gcount() > 16384) return false;
     data.resize(static_cast<size_t>(file.gcount()));
     return SetStyleSheet(data);
@@ -171,7 +225,8 @@ void CMarkdownUI::SetImageProvider(ImageProvider provider) {
  */
 void CMarkdownUI::RefreshImages() {
     images_.clear();
-    for (const auto& block : document_.blocks) {
+    for (size_t i = 0; i < document_.blocks.size(); ++i) {
+        const Markdown::Block& block = document_.blocks[i];
         if (block.kind != Markdown::Kind::Image || !provider_ || block.image.empty()) continue;
         auto image = provider_(block.image);
         if (image && image->GetWidth() && image->GetHeight()) images_[block.start] = std::move(image);
@@ -196,14 +251,30 @@ void CMarkdownUI::SetAttribute(LPCTSTR name, LPCTSTR value) {
         return;
     }
     if (_wcsnicmp(name, L"md", 2) == 0) {
-        for (auto key : {L"base", L"fontSize", L"lineHeight", L"paddingX", L"paragraphGap",
+        static const wchar_t* const keys[] = {L"base", L"fontSize", L"lineHeight", L"paddingX", L"paragraphGap",
                          L"fontFamily", L"codeFont", L"color", L"accent", L"headingColor",
                          L"quoteBackground", L"codeBackground", L"imageMaxHeight",
-                         L"h1", L"h2", L"h3", L"h4", L"h5", L"h6"}) {
+                         L"h1", L"h2", L"h3", L"h4", L"h5", L"h6"};
+        for (size_t i = 0; i < _countof(keys); ++i) {
+            const wchar_t* key = keys[i];
             const auto attr = wcscmp(key, L"base") == 0 ? L"preset" : key;
             if (_wcsicmp(name + 2, attr) == 0) {
+                // 字号和行高可能按任意顺序到达。未配对的值不能影响其他样式入口。
+                const bool metric = wcscmp(key, L"fontSize") == 0 || wcscmp(key, L"lineHeight") == 0;
+                Markdown::Attributes previous = xml_;
+                if (metric && !pendingMetrics_.empty()) {
+                    const wchar_t* other = wcscmp(key, L"fontSize") == 0 ? L"lineHeight" : L"fontSize";
+                    if (pendingMetrics_.count(other)) xml_[other] = pendingMetrics_[other];
+                    pendingMetrics_.clear();
+                    xml_[key] = value;
+                    if (ApplyStyle()) return;
+                    xml_ = previous;
+                }
                 xml_[key] = value;
-                ApplyStyle();
+                if (!ApplyStyle()) {
+                    xml_.swap(previous);
+                    if (metric) pendingMetrics_[key] = value;
+                }
                 return;
             }
         }
@@ -265,11 +336,11 @@ static void ReduceSamples(DWORD* pixels, int width, int height) {
  */
 static ITextServices* AcquireServices(CRichEditUI& view) {
     IRichEditOle* ole = nullptr;
-    LRESULT result{};
+    LRESULT result = 0;
     view.TxSendMessage(EM_GETOLEINTERFACE, 0, reinterpret_cast<LPARAM>(&ole), &result);
     if (!ole) return nullptr;
     // DLL 构建不一定导出 IID_ITextServices。
-    const IID servicesId{0x8d33f740, 0xcf58, 0x11ce, {0xa8, 0x9d, 0, 0xaa, 0, 0x6c, 0xad, 0xc5}};
+    const IID servicesId = {0x8d33f740, 0xcf58, 0x11ce, {0xa8, 0x9d, 0, 0xaa, 0, 0x6c, 0xad, 0xc5}};
     ITextServices* services = nullptr;
     ole->QueryInterface(servicesId, reinterpret_cast<void**>(&services));
     ole->Release();
@@ -290,7 +361,7 @@ bool CMarkdownUI::DoPaint(HDC dc, const RECT& paint, CControlUI* stop) {
         (m_pManager->IsLayered() && (GetBkColor() >> 24) != 255))
         return CRichEditUI::DoPaint(dc, paint, stop);
 
-    RECT area = ContentRect(), dirty{};
+    RECT area = ContentRect(), dirty = {};
     const auto pad = GetTextPadding();
     area.left += pad.left;
     area.top += pad.top;
@@ -307,17 +378,17 @@ bool CMarkdownUI::DoPaint(HDC dc, const RECT& paint, CControlUI* stop) {
     HDC mem = CreateCompatibleDC(dc);
     BYTE* pixels = nullptr;
     HBITMAP bitmap = CRenderEngine::CreateARGB32Bitmap(dc, w * 2, -h * 2, &pixels);
-    auto old = mem && bitmap ? SelectObject(mem, bitmap) : nullptr;
+    HGDIOBJ old = mem && bitmap ? SelectObject(mem, bitmap) : NULL;
     bool ok = false;
     if (old) {
         CRenderClip clip;
         CRenderClip::GenerateClip(dc, paint, clip);
         CControlUI::DoPaint(dc, paint, stop);
         // 先复制已绘制的背景，再仅缩放文字的设备变换，原生排版与命中坐标保持不变。
-        XFORM scale{2, 0, 0, 2, -2.f * x, -2.f * y};
+        XFORM scale = {2, 0, 0, 2, -2.f * x, -2.f * y};
         if (StretchBlt(mem, 0, 0, w * 2, h * 2, dc, x, y, w, h, SRCCOPY) &&
             SetGraphicsMode(mem, GM_ADVANCED) && SetWorldTransform(mem, &scale)) {
-            RECTL bounds{area.left, area.top, area.right, area.bottom};
+            RECTL bounds = {area.left, area.top, area.right, area.bottom};
             auto hr = services->TxDraw(DVASPECT_CONTENT, 0, nullptr, nullptr, mem, nullptr,
                                        &bounds, nullptr, &dirty, nullptr, 0, 0);
             if (SUCCEEDED(hr) && ModifyWorldTransform(mem, nullptr, MWT_IDENTITY)) {
@@ -368,7 +439,8 @@ void CMarkdownUI::PaintBkColor(HDC dc) {
         g.SetPixelOffsetMode(Gdiplus::PixelOffsetModeHalf);
     }
     g.SetClip(Gdiplus::Rect(clip.left, clip.top, clip.right - clip.left, clip.bottom - clip.top));
-    for (const auto& block : document_.blocks) {
+    for (size_t i = 0; i < document_.blocks.size(); ++i) {
+        const Markdown::Block& block = document_.blocks[i];
         using Markdown::Kind;
         if (!block.quote && block.kind != Kind::Code && block.kind != Kind::Rule && block.kind != Kind::Image) continue;
         int top = GetCharPos(block.start).y;
@@ -407,18 +479,23 @@ void CMarkdownUI::OnTxNotify(DWORD code, void* payload) {
         return;
     }
     const auto& e = *static_cast<ENLINK*>(payload);
-    POINT pt{GET_X_LPARAM(e.lParam), GET_Y_LPARAM(e.lParam)};
+    POINT pt = {GET_X_LPARAM(e.lParam), GET_Y_LPARAM(e.lParam)};
     if (e.msg == WM_LBUTTONDOWN) {
         pressed_ = e.chrg.cpMin;
         down_ = pt;
     } else if (e.msg == WM_LBUTTONUP) {
-        long start = std::exchange(pressed_, -1L);
+        long start = pressed_;
+        pressed_ = -1;
         if (!onLink_ || start != e.chrg.cpMin ||
             abs(pt.x - down_.x) >= GetSystemMetrics(SM_CXDRAG) ||
             abs(pt.y - down_.y) >= GetSystemMetrics(SM_CYDRAG)) return;
-        const int pos = CharFromPos(pt);
-        for (const auto& run : document_.runs) {
-            if (run.link.empty() || pos < run.start || pos > run.end || run.end <= start) continue;
+        int pos = CharFromPos(pt);
+        // 字符区间右端不包含在内，最后一个字符右半边可命中末尾插入点。
+        if (pos == e.chrg.cpMax && pos > start) --pos;
+        if (pos < start || pos >= e.chrg.cpMax) return;
+        for (size_t i = 0; i < document_.runs.size(); ++i) {
+            const Markdown::Run& run = document_.runs[i];
+            if (run.link.empty() || pos < run.start || pos >= run.end) continue;
             auto callback = onLink_;
             const auto url = run.link;
             callback(url);
@@ -433,16 +510,23 @@ void CMarkdownUI::OnTxNotify(DWORD code, void* payload) {
  * @return 组合是否合法。
  */
 bool CMarkdownUI::ApplyStyle() {
-    auto preset = [](const Markdown::Attributes& attrs) {
+    auto preset = [](const Markdown::Attributes& attrs) -> std::wstring {
         auto it = attrs.find(L"base");
         return it == attrs.end() ? std::wstring() : it->second;
     };
+    const std::wstring xmlBase = preset(xml_);
+    if (!sheet_.empty()) {
+        // 即使样式表覆盖了相关字段，也必须保证卸载样式表后 XML 可独立生效。
+        MarkdownStyle fallback = xmlBase == L"B" ? MarkdownStyle::PresetB() : MarkdownStyle::PresetA();
+        if (!Markdown::Overlay(xml_, fallback) || !fallback.IsValid()) return false;
+    }
     std::wstring base = preset(sheet_);
-    if (base.empty()) base = preset(xml_);
+    if (base.empty()) base = xmlBase;
     auto next = base == L"B" ? MarkdownStyle::PresetB() : MarkdownStyle::PresetA();
     if (!Markdown::Overlay(xml_, next) || !Markdown::Overlay(sheet_, next) || !next.IsValid()) return false;
-    style_ = override_.value_or(next);
-    SetInset({style_.paddingX, 12, style_.paddingX, 12});
+    style_ = hasOverride_ ? override_ : next;
+    RECT inset = {style_.paddingX, 12, style_.paddingX, 12};
+    SetInset(inset);
     LayoutDocument(false);
     return true;
 }
@@ -494,7 +578,8 @@ SIZE CMarkdownUI::Fit(Gdiplus::Image& image) const {
     const double w = image.GetWidth(), h = image.GetHeight();
     RECT rc = ContentRect();
     double ratio = (std::min)((rc.right - rc.left) / w, Scale(style_.imageMaxHeight) / h);
-    return {(std::max)(1L, long(w * ratio)), (std::max)(1L, long(h * ratio))};
+    SIZE result = {(std::max)(1L, long(w * ratio)), (std::max)(1L, long(h * ratio))};
+    return result;
 }
 
 /**
@@ -510,20 +595,23 @@ void CMarkdownUI::LayoutDocument(bool replace) {
     dpi_ = m_pManager->GetDPIObj()->GetDPI();
     dcDpi_ = GetDeviceCaps(m_pManager->GetPaintDC(), LOGPIXELSY);
     if (!dcDpi_) dcDpi_ = 96;
-    CHARRANGE selection{};
+    CHARRANGE selection = {};
     GetSel(selection);
-    POINT scroll{};
+    POINT scroll = {};
     TxSendMessage(EM_GETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll), nullptr);
     if (replace) {
         auto text = document_.text;
-        for (const auto& b : document_.blocks)
+        for (size_t i = 0; i < document_.blocks.size(); ++i) {
+            const Markdown::Block& b = document_.blocks[i];
             if (images_.count(b.start)) std::fill(text.begin() + b.start, text.begin() + b.end, L'\u200b');
+        }
         SetLimitText(static_cast<int>(text.size() + 1));
         CRichEditUI::SetText(text.c_str());
     }
     using namespace Markdown;
     size_t index = 0;
-    for (const auto& b : document_.blocks) {
+    for (size_t i = 0; i < document_.blocks.size(); ++i) {
+        const Markdown::Block& b = document_.blocks[i];
         const bool heading = b.kind == Kind::Heading;
         const bool code = b.kind == Kind::Code;
         const int size = heading ? style_.headings[b.level - 1] : style_.fontSize;
@@ -532,7 +620,8 @@ void CMarkdownUI::LayoutDocument(bool replace) {
         if (image != images_.end()) line = Fit(*image->second).cy;
         if (b.kind == Kind::Rule) line = Scale(10);
         SetSel(b.start, b.end);
-        PARAFORMAT2 para{};
+        PARAFORMAT2 para;
+        ZeroMemory(&para, sizeof(para));
         para.cbSize = sizeof(para);
         para.dwMask = PFM_SPACEBEFORE | PFM_SPACEAFTER | PFM_LINESPACING | PFM_STARTINDENT | PFM_OFFSET | PFM_RIGHTINDENT;
         para.bLineSpacingRule = 4;
@@ -546,7 +635,8 @@ void CMarkdownUI::LayoutDocument(bool replace) {
         para.dxOffset = b.depth ? Twips(Scale(14)) : 0;
         para.dxRightIndent = Twips(Scale(indent));
         SetParaFormat(para);
-        CHARFORMAT2 cf{};
+        CHARFORMAT2 cf;
+        ZeroMemory(&cf, sizeof(cf));
         cf.cbSize = sizeof(cf);
         cf.dwMask = CFM_SIZE | CFM_FACE | CFM_BOLD | CFM_ITALIC | CFM_STRIKEOUT |
                     CFM_LINK | CFM_UNDERLINE | CFM_COLOR | CFM_BACKCOLOR;

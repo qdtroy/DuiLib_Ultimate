@@ -1,8 +1,9 @@
-#include "MarkdownParser.h"
+﻿#include "MarkdownParser.h"
 #include "md4c/md4c.h"
 #include <utility>
+#include <cwchar>
 
-namespace DuiLib::Markdown {
+namespace DuiLib { namespace Markdown {
 namespace {
 struct List {
     bool ordered; ///< 是否显示序号。
@@ -10,18 +11,28 @@ struct List {
 };
 
 struct Inline {
-    unsigned flags = 0; ///< 当前嵌套标记。
+    /**
+     * @brief 初始化空白的行内样式。
+     */
+    Inline() : flags(0) {}
+
+    unsigned flags; ///< 当前嵌套标记。
     std::wstring link; ///< 当前链接。
 };
 
 struct Builder {
+    /**
+     * @brief 初始化解析状态，预留一个基础样式层。
+     */
+    Builder() : spans(1), quotes(0), images(0), active(false), prefix(false) {}
+
     Document doc; ///< 尚未提交的解析结果。
     std::vector<List> lists; ///< 每层列表的计数器。
-    std::vector<Inline> spans{{}}; ///< 样式栈始终保留基础层。
-    unsigned quotes = 0; ///< 引用深度。
-    unsigned images = 0; ///< 嵌套图片说明深度。
-    bool active = false; ///< 当前段落是否可以继续写入。
-    bool prefix = false; ///< 列表标记尚未接收正文。
+    std::vector<Inline> spans; ///< 样式栈始终保留基础层。
+    unsigned quotes; ///< 引用深度。
+    unsigned images; ///< 嵌套图片说明深度。
+    bool active; ///< 当前段落是否可以继续写入。
+    bool prefix; ///< 列表标记尚未接收正文。
 
     /**
      * @brief 取得下一字符的原生索引。
@@ -36,10 +47,11 @@ struct Builder {
      * @param kind 段落类型。
      * @param level 标题级别。
      */
-    void begin(Kind kind, unsigned level = 0) {
+    void begin(Kind::Value kind, unsigned level = 0) {
         if (!doc.blocks.empty()) doc.text += L'\r';
-        doc.blocks.push_back({offset(), offset(), kind, level,
-                              static_cast<unsigned>(lists.size()), quotes != 0, {}});
+        Block block = {offset(), offset(), kind, level,
+                       static_cast<unsigned>(lists.size()), quotes != 0, std::wstring()};
+        doc.blocks.push_back(block);
         active = true;
         prefix = false;
     }
@@ -56,8 +68,10 @@ struct Builder {
         doc.text += value;
         doc.blocks.back().end = offset();
         const auto& style = spans.back();
-        if (!images && (style.flags || !style.link.empty()))
-            doc.runs.push_back({first, offset(), style.flags, style.link});
+        if (!images && (style.flags || !style.link.empty())) {
+            Run run = {first, offset(), style.flags, style.link};
+            doc.runs.push_back(run);
+        }
         prefix = false;
     }
 };
@@ -84,12 +98,21 @@ int enterBlock(MD_BLOCKTYPE type, void* detail, void* user) {
     auto& b = *static_cast<Builder*>(user);
     switch (type) {
     case MD_BLOCK_QUOTE: ++b.quotes; break;
-    case MD_BLOCK_UL: b.lists.push_back({false, 0}); break;
-    case MD_BLOCK_OL: b.lists.push_back({true, static_cast<MD_BLOCK_OL_DETAIL*>(detail)->start}); break;
+    case MD_BLOCK_UL:
+    case MD_BLOCK_OL: {
+        List list = {type == MD_BLOCK_OL, 0};
+        if (list.ordered) list.next = static_cast<MD_BLOCK_OL_DETAIL*>(detail)->start;
+        b.lists.push_back(list);
+        break;
+    }
     case MD_BLOCK_LI: {
         b.begin(Kind::Body);
         auto& list = b.lists.back();
-        b.append(list.ordered ? std::to_wstring(list.next++) + L". " : L"• ");
+        if (list.ordered) {
+            wchar_t marker[16];
+            swprintf_s(marker, L"%u. ", list.next++);
+            b.append(marker);
+        } else b.append(L"• ");
         b.prefix = true;
         break;
     }
@@ -113,8 +136,8 @@ int leaveBlock(MD_BLOCKTYPE type, void*, void* user) {
     auto& b = *static_cast<Builder*>(user);
     if (type == MD_BLOCK_QUOTE) --b.quotes;
     if (type == MD_BLOCK_UL || type == MD_BLOCK_OL) b.lists.pop_back();
-    if (type == MD_BLOCK_CODE && !b.doc.text.empty() && b.doc.text.back() == L'\v') {
-        b.doc.text.pop_back();
+    if (type == MD_BLOCK_CODE && !b.doc.text.empty() && b.doc.text[b.doc.text.size() - 1] == L'\v') {
+        b.doc.text.resize(b.doc.text.size() - 1);
         b.doc.blocks.back().end = b.offset();
     }
     b.active = b.prefix = false;
@@ -199,7 +222,10 @@ int receive(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* user) {
         else if (value == L"&nbsp;") value = L"\u00a0";
         else if (value == L"&apos;") value = L"'";
     }
-    for (auto& ch : value) if (ch == L'\n' || ch == L'\r') ch = L'\v';
+    for (size_t i = 0; i < value.size(); ++i) {
+        wchar_t& ch = value[i];
+        if (ch == L'\n' || ch == L'\r') ch = L'\v';
+    }
     b.append(value);
     return b.doc.runs.size() > 32768 || b.doc.blocks.size() > 8192;
 }
@@ -215,7 +241,7 @@ int receive(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* user) {
 bool Parse(const std::wstring& source, Document& output) {
     if (source.size() > 1024 * 1024) return false;
     Builder b;
-    MD_PARSER parser{};
+    MD_PARSER parser = {};
     parser.flags = MD_FLAG_NOHTML | MD_FLAG_STRIKETHROUGH;
     parser.enter_block = enterBlock;
     parser.leave_block = leaveBlock;
@@ -223,7 +249,11 @@ bool Parse(const std::wstring& source, Document& output) {
     parser.leave_span = leaveSpan;
     parser.text = receive;
     if (md_parse(source.c_str(), static_cast<MD_SIZE>(source.size()), &parser, &b)) return false;
-    output = std::move(b.doc);
+    // 空图片可在行内回调中单独生成段落，最后一次回调后也需核对总数。
+    if (b.doc.blocks.size() > 8192 || b.doc.runs.size() > 32768) return false;
+    output.text.swap(b.doc.text);
+    output.blocks.swap(b.doc.blocks);
+    output.runs.swap(b.doc.runs);
     return true;
 }
-}
+} }

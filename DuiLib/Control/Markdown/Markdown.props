@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
+  <PropertyGroup>
+    <DuiMarkdownDir>$(MSBuildThisFileDirectory)</DuiMarkdownDir>
+    <DuiMarkdownDeps>$(DuiMarkdownDir)..\..\..\3rd</DuiMarkdownDeps>
+  </PropertyGroup>
+  <ItemDefinitionGroup>
+    <ClCompile>
+      <AdditionalIncludeDirectories>$(DuiMarkdownDir);$(DuiMarkdownDir)..\..;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+    </ClCompile>
+    <Link>
+      <AdditionalDependencies>gdiplus.lib;%(AdditionalDependencies)</AdditionalDependencies>
+    </Link>
+  </ItemDefinitionGroup>
+  <ItemGroup>
+    <ClInclude Include="$(DuiMarkdownDir)UIMarkdown.h" />
+    <ClInclude Include="$(DuiMarkdownDir)MarkdownParser.h" />
+    <ClInclude Include="$(DuiMarkdownDir)MarkdownStyle.h" />
+    <ClInclude Include="$(DuiMarkdownDeps)\md4c\md4c.h" />
+    <ClCompile Include="$(DuiMarkdownDir)UIMarkdown.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(DuiMarkdownDir)MarkdownStyle.cpp">
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(DuiMarkdownDir)MarkdownParser.cpp">
+      <AdditionalIncludeDirectories>$(DuiMarkdownDeps);%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>MD4C_USE_UTF16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="$(DuiMarkdownDeps)\md4c\md4c.c">
+      <PreprocessorDefinitions>MD4C_USE_UTF16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+  </ItemGroup>
+</Project>

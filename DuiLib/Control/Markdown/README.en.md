@@ -47,6 +47,8 @@ if (view) {
 - `SetMarkdown` replaces the document on success. Pass an empty string to clear it. `SetText` also accepts Markdown. Direct RichEdit mutations such as `ReplaceSel` bypass the document model.
 - `SetLinkHandler` receives the raw target after a click. The host decides which targets to accept and how to handle them. Defer window destruction until the callback has returned.
 - `SetImageProvider` maps an identifier to a shared `Gdiplus::Image`. Return an empty pointer to display the alt text. The control does no fetching. Keep the control alive throughout callbacks. Replacing the document or provider inside a lookup discards the old result and retries once. Further changes use the latest alt text until the next refresh. Look up cached images synchronously, then call `RefreshImages` on the UI thread after an asynchronous load. Keep any backing stream alive for the lifetime of the image.
+- Each refresh queries up to 256 distinct, case-sensitive IDs once each, including misses. Images exceeding a combined 16,777,216 source pixels by ID keep their alt text. This limits retained images only. The host controls decoding, backing streams, and cross-document caches. During refresh, the old and new sets can coexist.
+- At the same DPI, RichEdit reflows text on width changes. Only image paragraph heights need updating. DPI, content and style changes still reapply formatting.
 
 ## Rendering and limits
 
@@ -58,7 +60,7 @@ Layout runs on the UI thread. Split long articles where practical. Limits are 1,
 
 The control defaults to native rendering. The demo enables `mdsmooth="true"` and provides a smoothing toggle in the menu. Use `view->SetSmoothRendering(true)` or `false` to change it at runtime and `view->IsSmoothRendering()` to read the setting. Presets and JSON stylesheets leave this local option unchanged. Toggling repaints the view while retaining layout, selection, link positions and scrolling.
 
-Text uses 2×2 supersampling and images use high-quality bicubic interpolation. Only the dirty text area needs a temporary bitmap, capped at 32 MiB. Native text rendering remains in use for viewports above 2,097,152 pixels or 8,192 pixels per side, translucent backgrounds in layered windows, embedded controls, horizontal scrolling, scrollbar correction and unavailable text services or buffers.
+Text uses 2×2 supersampling and images use high-quality bicubic interpolation. Each reader reuses one sampling bitmap sized for dirty regions, capped at 32 MiB. The bitmap stays allocated between paints until smoothing is disabled, the document is cleared or the reader is destroyed. Native text rendering remains in use for viewports above 2,097,152 pixels or 8,192 pixels per side, translucent backgrounds in layered windows, embedded controls, horizontal scrolling, scrollbar correction and unavailable text services or buffers.
 
 ## Stylesheet v1
 
@@ -87,3 +89,7 @@ Sizes are integer logical pixels at 96 DPI. Colors use `#RRGGBB`.
 ## Dependencies
 
 Keep the [DuiLib license](../../../LICENSE) and [MD4C license](../../../3rd/md4c/LICENSE.md) with redistributions. The vendored parser is [MD4C 0.5.3](https://github.com/mity/md4c/tree/472c417005c2c71b8617de4f7b8d6b30411d78f4). The character set literal in the `MD_ANALYZE_NOSKIP_EMPH` branch uses the existing `_T` macro for UTF-16 builds. The header has trailing whitespace removed.
+
+## Module lifetime
+
+Each DuiLib module retains one process-lifetime reference to each RichEdit DLL it uses. Concurrent loads release redundant references. Windows release their text services on destruction. The shared module reference keeps code available for external OLE interfaces and survives dynamic unloading of DuiLib itself. Failed loads can be retried.

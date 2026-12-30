@@ -8,6 +8,9 @@
 #include <utility>
 #include <richole.h>
 #include <textserv.h>
+#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+#include <emmintrin.h>
+#endif
 
 namespace DuiLib {
 /**
@@ -31,8 +34,8 @@ static COLORREF ToColor(unsigned argb) {
  * @brief 创建只读多行控件并启用自动换行。
  */
 CMarkdownUI::CMarkdownUI()
-    : privateFont_(NULL), hasOverride_(false), imageRevision_(0), queryingImages_(false), width_(0), dpi_(96), dcDpi_(96),
-      smooth_(false), busy_(false), pressed_(-1), down_() {
+    : privateFont_(NULL), hasOverride_(false), imageRevision_(0), queryingImages_(false), smooth_(false), busy_(false),
+      width_(0), dpi_(96), dcDpi_(96), pressed_(-1), surface_(NULL), down_() {
     SetMultiLine(true);
     SetRich(true);
     SetReadOnly(true);
@@ -44,9 +47,20 @@ CMarkdownUI::CMarkdownUI()
 }
 
 /**
+ * @brief 释放阅读器复用的平滑采样位图。
+ *
+ * @param bitmap 当前位图句柄，释放后置空。
+ */
+static void ReleaseSurface(HBITMAP& bitmap) {
+    if (bitmap) DeleteObject(bitmap);
+    bitmap = NULL;
+}
+
+/**
  * @brief 销毁阅读器时撤销自身的字体注册，不影响其他控件。
  */
 CMarkdownUI::~CMarkdownUI() {
+    ReleaseSurface(surface_);
     if (privateFont_) RemoveFontMemResourceEx(privateFont_);
 }
 
@@ -188,6 +202,7 @@ static bool ValidRanges(const Markdown::Document& document) {
 void CMarkdownUI::SetParsedDocument(Markdown::Document document) {
     if (!ValidRanges(document)) return;
     document_ = std::move(document);
+    if (document_.text.empty()) ReleaseSurface(surface_);
     ++imageRevision_;
     pressed_ = -1;
     RefreshImages();
@@ -318,14 +333,26 @@ void CMarkdownUI::RefreshImages() {
             const unsigned revision = imageRevision_;
             ImageProvider query = provider_;
             ImageMap next;
+            // 缓存仅对本次刷新有效，未命中也去重。宿主更新图片后可立即重新查询。
+            std::map<std::wstring, std::shared_ptr<Gdiplus::Image>> resolved;
+            unsigned remaining = 16 * 1024 * 1024; // 以源像素计，32 位位图约 64 MiB。
             for (size_t i = 0; query && i < document_.blocks.size(); ++i) {
                 const Markdown::Block& block = document_.blocks[i];
                 if (block.kind != Markdown::Kind::Image || block.image.empty()) continue;
                 const long start = block.start;
                 const std::wstring id = block.image;
-                auto image = query(id);
-                if (revision != imageRevision_) break;
-                if (image && image->GetWidth() && image->GetHeight()) next[start] = std::move(image);
+                auto found = resolved.find(id);
+                if (found == resolved.end()) {
+                    if (resolved.size() >= 256 || !remaining) continue;
+                    auto image = query(id);
+                    if (revision != imageRevision_) break;
+                    const UINT w = image ? image->GetWidth() : 0;
+                    const UINT h = image ? image->GetHeight() : 0;
+                    if (w && h && w <= remaining / h) remaining -= w * h;
+                    else image.reset();
+                    found = resolved.insert(std::make_pair(id, image)).first;
+                }
+                if (found->second) next[start] = found->second;
             }
             if (revision == imageRevision_) {
                 images_.swap(next);
@@ -408,6 +435,7 @@ void CMarkdownUI::SetAttribute(LPCTSTR attribute, LPCTSTR input) {
 void CMarkdownUI::SetSmoothRendering(bool enabled) {
     if (smooth_ == enabled) return;
     smooth_ = enabled;
+    if (!enabled) ReleaseSurface(surface_);
     Invalidate();
 }
 
@@ -424,16 +452,31 @@ bool CMarkdownUI::IsSmoothRendering() const {
  * @brief 将二倍采样的顶向下位图原地缩小，保留原始行跨度。
  *
  * @param pixels 不透明 BGRA 像素缓冲区。
+ * @param stride 位图每行的实际像素数。
  * @param width 输出宽度，单位为像素。
  * @param height 输出高度，单位为像素。
  */
-static void ReduceSamples(DWORD* pixels, int width, int height) {
-    const int stride = 2 * width;
+static void ReduceSamples(DWORD* pixels, int stride, int width, int height) {
     for (int y = 0; y < height; ++y) {
         auto dest = pixels + stride * y;
         auto a = pixels + 2 * stride * y;
         auto b = a + stride;
-        for (int x = 0; x < width; ++x, a += 2, b += 2) {
+        int x = 0;
+#if defined(_M_X64) || (defined(_M_IX86_FP) && _M_IX86_FP >= 2)
+        // 每次合成两个输出像素，按通道先求和再舍入，与标量路径保持逐像素一致。
+        const __m128i zero = _mm_setzero_si128();
+        for (; x + 1 < width; x += 2, a += 4, b += 4) {
+            const __m128i top = _mm_loadu_si128(reinterpret_cast<const __m128i*>(a));
+            const __m128i bottom = _mm_loadu_si128(reinterpret_cast<const __m128i*>(b));
+            const __m128i lo = _mm_add_epi16(_mm_unpacklo_epi8(top, zero), _mm_unpacklo_epi8(bottom, zero));
+            const __m128i hi = _mm_add_epi16(_mm_unpackhi_epi8(top, zero), _mm_unpackhi_epi8(bottom, zero));
+            const __m128i sum = _mm_add_epi16(_mm_unpacklo_epi64(lo, hi), _mm_unpackhi_epi64(lo, hi));
+            const __m128i avg = _mm_srli_epi16(_mm_add_epi16(sum, _mm_set1_epi16(2)), 2);
+            _mm_storel_epi64(reinterpret_cast<__m128i*>(dest + x),
+                             _mm_or_si128(_mm_packus_epi16(avg, zero), _mm_set1_epi32(0xff000000)));
+        }
+#endif
+        for (; x < width; ++x, a += 2, b += 2) {
             // 红蓝通道间隔 16 位，可并行累加四个样本而不发生串位。
             const DWORD rb = 0xff00ff, green = 0xff00;
             const auto sum = [a, b](DWORD mask) {
@@ -493,11 +536,23 @@ bool CMarkdownUI::DoPaint(HDC dc, const RECT& paint, CControlUI* stop) {
     if (!services) return CRichEditUI::DoPaint(dc, paint, stop);
     const int x = dirty.left, y = dirty.top, w = dirty.right - x, h = dirty.bottom - y;
     HDC mem = CreateCompatibleDC(dc);
-    BYTE* pixels = nullptr;
-    HBITMAP bitmap = CRenderEngine::CreateARGB32Bitmap(dc, w * 2, -h * 2, &pixels);
+    // 只复用位图，每次创建独立 DC，避免文本服务留下的裁剪和坐标变换影响下次绘制。
+    BITMAP info = {};
+    const int aw = area.right - area.left, ah = area.bottom - area.top;
+    if (surface_ && (!GetObject(surface_, sizeof(info), &info) ||
+        info.bmWidth < w * 2 || info.bmHeight < h * 2 ||
+        info.bmWidth > aw * 2 || info.bmHeight > ah * 2)) ReleaseSurface(surface_);
+    HBITMAP bitmap = surface_;
+    surface_ = NULL;
+    BYTE* pixels = static_cast<BYTE*>(info.bmBits);
+    int stride = info.bmWidthBytes / sizeof(DWORD);
+    if (!bitmap) {
+        bitmap = CRenderEngine::CreateARGB32Bitmap(dc, w * 2, -h * 2, &pixels);
+        stride = w * 2;
+    }
     HGDIOBJ old = mem && bitmap ? SelectObject(mem, bitmap) : NULL;
     bool ok = false;
-    if (old) {
+    if (old && old != HGDI_ERROR) {
         CRenderClip clip;
         CRenderClip::GenerateClip(dc, paint, clip);
         CControlUI::DoPaint(dc, paint, stop);
@@ -510,15 +565,16 @@ bool CMarkdownUI::DoPaint(HDC dc, const RECT& paint, CControlUI* stop) {
                                        &bounds, nullptr, &dirty, nullptr, 0, 0);
             if (SUCCEEDED(hr) && ModifyWorldTransform(mem, nullptr, MWT_IDENTITY)) {
                 GdiFlush();
-                ReduceSamples(reinterpret_cast<DWORD*>(pixels), w, h);
+                ReduceSamples(reinterpret_cast<DWORD*>(pixels), stride, w, h);
                 ok = BitBlt(dc, x, y, w, h, mem, 0, 0, SRCCOPY) != FALSE;
             }
         }
         SelectObject(mem, old);
     }
     services->Release();
-    if (bitmap) DeleteObject(bitmap);
     if (mem) DeleteDC(mem);
+    if (ok && smooth_ && !document_.text.empty() && !surface_) surface_ = bitmap;
+    else if (bitmap) DeleteObject(bitmap);
     if (!ok) return CRichEditUI::DoPaint(dc, paint, stop);
     if (m_pVerticalScrollBar && m_pVerticalScrollBar == stop) return false;
     if (m_pVerticalScrollBar && m_pVerticalScrollBar->IsVisible())
@@ -535,9 +591,37 @@ bool CMarkdownUI::DoPaint(HDC dc, const RECT& paint, CControlUI* stop) {
 void CMarkdownUI::SetPos(RECT rc, bool invalidate) {
     CRichEditUI::SetPos(rc, invalidate);
     const auto area = ContentRect();
-    if (m_pTwh && !busy_ && (width_ != area.right - area.left ||
-                            dpi_ != m_pManager->GetDPIObj()->GetDPI()))
+    if (!m_pTwh || busy_) return;
+    if (dpi_ != m_pManager->GetDPIObj()->GetDPI()) {
         LayoutDocument(false);
+        return;
+    }
+    const int width = area.right - area.left;
+    if (width_ == width) return;
+    // 父类已更新文本服务的客户区，自动换行无需重设字号、字形和全部行内格式。
+    width_ = width;
+    if (images_.empty() || width <= 0) return;
+    busy_ = true;
+    CHARRANGE selection = {};
+    POINT scroll = {};
+    GetSel(selection);
+    TxSendMessage(EM_GETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll), NULL);
+    PARAFORMAT2 para;
+    ZeroMemory(&para, sizeof(para));
+    para.cbSize = sizeof(para);
+    para.dwMask = PFM_LINESPACING;
+    para.bLineSpacingRule = 4;
+    for (auto i = images_.begin(); i != images_.end(); ++i) {
+        SetSel(i->first, i->first + 1);
+        para.dyLineSpacing = Twips(Fit(*i->second).cy);
+        // 仅调整此图片所在段落，不替换宿主保存的默认段落格式。
+        TxSendMessage(EM_SETPARAFORMAT, 0, reinterpret_cast<LPARAM>(&para), NULL);
+    }
+    SetSel(selection);
+    TxSendMessage(EM_SETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll), NULL);
+    SetModify(false);
+    busy_ = false;
+    Invalidate();
 }
 
 /**

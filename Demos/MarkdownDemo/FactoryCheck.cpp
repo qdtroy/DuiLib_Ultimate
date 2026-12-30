@@ -166,6 +166,103 @@ static int CheckImageRefresh(CMarkdownUI& view) {
 }
 
 /**
+ * @brief 验证图片按标识复用、刷新失效、数量预算和宽度变化后的占位。
+ *
+ * @param view 已绑定管理器的阅读器。
+ * @return 验证成功时为零。
+ */
+static int CheckImageBudget(CMarkdownUI& view) {
+    typedef std::shared_ptr<Gdiplus::Image> ImagePtr;
+    ImagePtr picture = Sample::Picture(L"lake");
+    int calls = 0;
+    VERIFY_MD(view.SetMarkdown(L"![a](lake)\n\n![b](lake)\n\n![c](miss)\n\n![d](miss)"));
+    view.SetImageProvider([&](const std::wstring& id) -> ImagePtr {
+        ++calls;
+        return id == L"lake" ? picture : ImagePtr();
+    });
+    VERIFY_MD(calls == 2 && picture.use_count() == 3);
+    const std::wstring text = ReadWide(view);
+    VERIFY_MD(text.find(L'a') == std::wstring::npos && text.find(L'c') != std::wstring::npos);
+    const RECT wide = view.GetPos();
+    RECT narrow = wide;
+    narrow.right -= 160;
+    const long second = static_cast<long>(text.find(L'\r')) + 1;
+    VERIFY_MD(second > 0);
+    const int y = view.GetCharPos(second).y;
+    view.SetSel(0, 1);
+    view.SetPos(narrow);
+    CHARRANGE selection = {};
+    view.GetSel(selection);
+    VERIFY_MD(selection.cpMin == 0 && selection.cpMax == 1 && view.GetCharPos(second).y < y);
+    view.SetPos(wide);
+    VERIFY_MD(view.GetCharPos(second).y == y && calls == 2);
+    view.RefreshImages();
+    VERIFY_MD(calls == 4 && picture.use_count() == 3);
+    calls = 0;
+    std::wstring many;
+    for (int i = 0; i < 257; ++i) {
+        wchar_t line[64];
+        swprintf_s(line,L"![alt%d](id%d)\n\n", i, i);
+        many += line;
+    }
+    many += L"![tail](id0)";
+    VERIFY_MD(view.SetMarkdown(many) && calls == 256 && picture.use_count() == 1);
+    VERIFY_MD(ReadWide(view).find(L"alt256") != std::wstring::npos);
+    // 每个标识按 840×244 计算，预算可容纳 81 个；末尾重复的 id0 仍可复用。
+    view.SetImageProvider([&](const std::wstring&) -> ImagePtr { return picture; });
+    const std::wstring limited = ReadWide(view);
+    VERIFY_MD(limited.find(L"alt80") == std::wstring::npos && limited.find(L"alt81") != std::wstring::npos);
+    VERIFY_MD(limited.find(L"tail") == std::wstring::npos && picture.use_count() == 83);
+    view.SetImageProvider(CMarkdownUI::ImageProvider());
+    VERIFY_MD(picture.use_count() == 1);
+    return 0;
+}
+
+/**
+ * @brief 比较复用大位图和首次分配小位图时奇数宽度脏区的实际像素。
+ *
+ * @param view 已启用平滑绘制的阅读器。
+ * @return 两次裁剪区域像素一致且存在文字时为零。
+ */
+static int CheckSurface(CMarkdownUI& view) {
+    VERIFY_MD(view.SetMarkdown(L"**Markdown** 0123456789\n\nTest"));
+    view.SetSmoothRendering(true);
+    RECT area = view.GetPos();
+    RECT dirty = {41, 15, 194, 92};
+    std::vector<unsigned int> first;
+    int ink = 0;
+    for (int pass = 0; pass < 2; ++pass) {
+        Gdiplus::Bitmap bitmap(520,570,PixelFormat24bppRGB);
+        Gdiplus::Graphics canvas(&bitmap);
+        canvas.Clear(0xffffffff);
+        HDC dc = canvas.GetHDC();
+        VERIFY_MD(dc);
+        if (pass == 0) VERIFY_MD(view.Paint(dc, area, NULL));
+        else {
+            view.SetSmoothRendering(false);
+            view.SetSmoothRendering(true);
+        }
+        RECT clear = dirty;
+        FillRect(dc, &clear, static_cast<HBRUSH>(GetStockObject(WHITE_BRUSH)));
+        VERIFY_MD(view.Paint(dc, dirty, NULL));
+        canvas.ReleaseHDC(dc);
+        size_t index = 0;
+        for (int y = dirty.top; y < dirty.bottom; ++y) {
+            for (int x = dirty.left; x < dirty.right; ++x) {
+                Gdiplus::Color pixel;
+                VERIFY_MD(bitmap.GetPixel(x,y,&pixel) == Gdiplus::Ok);
+                if (!pass) {
+                    first.push_back(pixel.GetValue());
+                    if (pixel.GetR() < 180) ++ink;
+                } else VERIFY_MD(first[index++] == pixel.GetValue());
+            }
+        }
+    }
+    VERIFY_MD(ink > 0);
+    return 0;
+}
+
+/**
  * @brief 在系统具备韩文细体时验证其未被默认字体替换，并覆盖较长的混排文章。
  *
  * @param view 已绑定窗口的阅读器。
@@ -244,6 +341,8 @@ static int CheckReader(HWND window) {
     VERIFY_MD(CheckStyleOwnership(*view) == 0);
     VERIFY_MD(CheckFonts(*view) == 0);
     VERIFY_MD(CheckImageRefresh(*view) == 0);
+    VERIFY_MD(CheckImageBudget(*view) == 0);
+    VERIFY_MD(CheckSurface(*view) == 0);
     VERIFY_MD(CheckFallback(*view) == 0);
     view->SetAttribute(_T("markdown"), _T("**XML**"));
     VERIFY_MD(ReadWide(*view) == L"XML");

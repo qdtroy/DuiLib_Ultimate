@@ -258,13 +258,14 @@ private:
     typedef std::map<long, std::shared_ptr<Gdiplus::Image>> ImageMap;
     unsigned imageRevision_; ///< 正文或图片提供器变更时递增，丢弃旧查询结果。
     bool queryingImages_; ///< 正在查询图片，禁止回调递归刷新。
+    bool smooth_; ///< 是否启用平滑绘制。
+    bool busy_; ///< 防止格式更新期间递归重排。
     ImageMap images_; ///< 按段落起始位置持有图片。
     int width_; ///< 上次布局宽度，设备像素。
     int dpi_; ///< 窗口每英寸像素数。
     int dcDpi_; ///< 文本服务设备上下文每英寸像素数。
-    bool smooth_; ///< 是否启用平滑绘制。
-    bool busy_; ///< 防止格式更新期间递归重排。
     long pressed_; ///< 按下链接的起点，负一表示未按下。
+    HBITMAP surface_; ///< 当前控件独占的顶向下采样位图，绘制期间暂时移出。
     POINT down_; ///< 按下时的客户区坐标，设备像素。
 };
 }

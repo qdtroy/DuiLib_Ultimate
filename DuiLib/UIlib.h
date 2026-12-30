@@ -113,6 +113,9 @@
 #include "Control/UIRing.h"
 #include "Control/UILoading.h"
 #include "Control/UIPageControl.h"
+#if DUILIB_USE_MARKDOWN
+#include "Control/UIMarkdown.h"
+#endif
 
 #pragma comment( lib, "comctl32.lib" )
 #pragma comment( lib, "GdiPlus.lib" )

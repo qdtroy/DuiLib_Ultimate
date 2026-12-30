@@ -1,0 +1,23 @@
+cmake_minimum_required(VERSION 3.20)
+project(MarkdownDemo LANGUAGES C CXX)
+if(DEFINED MARKDOWN_ENABLED AND NOT DEFINED DUILIB_USE_MARKDOWN)
+    set(DUILIB_USE_MARKDOWN "${MARKDOWN_ENABLED}" CACHE BOOL "Build and register CMarkdownUI")
+endif()
+set(DUI "${CMAKE_CURRENT_SOURCE_DIR}/../../DuiLib")
+file(GLOB sources CONFIGURE_DEPENDS "${DUI}/Control/*.cpp" "${DUI}/Core/*.cpp"
+     "${DUI}/Layout/*.cpp" "${DUI}/Utils/*.cpp")
+include("${DUI}/Control/Markdown/Markdown.cmake")
+list(FILTER sources EXCLUDE REGEX "/UIMarkdown[.]cpp$")
+add_library(duilib_native STATIC ${sources})
+duilib_configure_markdown(duilib_native "${DUI}")
+target_compile_definitions(duilib_native PUBLIC UILIB_STATIC UNICODE _UNICODE)
+target_include_directories(duilib_native SYSTEM PUBLIC "${DUI}")
+# The original DuiLib sources use code page 936. The extension and demo use UTF-8.
+target_compile_options(duilib_native PRIVATE /MP4)
+if(MSVC_VERSION GREATER_EQUAL 1900)
+    target_compile_options(duilib_native PRIVATE /source-charset:.936)
+endif()
+target_link_libraries(duilib_native PUBLIC gdiplus comctl32 shlwapi xmllite ole32
+    oleaut32 imm32 winmm msimg32 uuid windowscodecs)
+include(CTest)
+include(Targets.cmake)

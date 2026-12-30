@@ -921,6 +921,34 @@
       <SuppressStartupBanner>true</SuppressStartupBanner>
     </Bscmake>
   </ItemDefinitionGroup>
+  <Import Project="Control\Markdown\Markdown.props" />
+  <ItemGroup>
+    <ClInclude Include="Control\UIMarkdown.h" />
+    <ClInclude Include="Control\Markdown\MarkdownParser.h" />
+    <ClInclude Include="Control\Markdown\MarkdownStyle.h" />
+    <ClInclude Include="Control\Markdown\MarkdownStyleInternal.h" />
+    <ClInclude Include="..\3rd\md4c\md4c.h" />
+    <ClCompile Include="Control\UIMarkdown.cpp">
+      <ExcludedFromBuild Condition="'$(DuiLibUseMarkdown)'!='true'">true</ExcludedFromBuild>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="Control\Markdown\MarkdownParser.cpp">
+      <ExcludedFromBuild Condition="'$(DuiLibUseMarkdown)'!='true'">true</ExcludedFromBuild>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <AdditionalIncludeDirectories>$(ProjectDir)\..\3rd;%(AdditionalIncludeDirectories)</AdditionalIncludeDirectories>
+      <PreprocessorDefinitions>MD4C_USE_UTF16;md_parse=duilib_md4c_parse_utf16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+    </ClCompile>
+    <ClCompile Include="Control\Markdown\MarkdownStyle.cpp">
+      <ExcludedFromBuild Condition="'$(DuiLibUseMarkdown)'!='true'">true</ExcludedFromBuild>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+    </ClCompile>
+    <ClCompile Include="..\3rd\md4c\md4c.c">
+      <ExcludedFromBuild Condition="'$(DuiLibUseMarkdown)'!='true'">true</ExcludedFromBuild>
+      <PrecompiledHeader>NotUsing</PrecompiledHeader>
+      <PreprocessorDefinitions>MD4C_USE_UTF16;md_parse=duilib_md4c_parse_utf16;%(PreprocessorDefinitions)</PreprocessorDefinitions>
+      <CompileAs>CompileAsC</CompileAs>
+    </ClCompile>
+  </ItemGroup>
   <ItemGroup>
     <ClCompile Include="Control\UIIPAddressEx.cpp" />
     <ClCompile Include="Control\UILoading.cpp" />

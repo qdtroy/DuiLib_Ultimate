@@ -203,6 +203,18 @@
     <ClCompile Include="Control\UILoading.cpp">
       <Filter>Source Files\Control</Filter>
     </ClCompile>
+    <ClCompile Include="Control\UIMarkdown.cpp">
+      <Filter>Source Files\Control</Filter>
+    </ClCompile>
+    <ClCompile Include="Control\Markdown\MarkdownParser.cpp">
+      <Filter>Source Files\Control</Filter>
+    </ClCompile>
+    <ClCompile Include="Control\Markdown\MarkdownStyle.cpp">
+      <Filter>Source Files\Control</Filter>
+    </ClCompile>
+    <ClCompile Include="..\3rd\md4c\md4c.c">
+      <Filter>Source Files\Control</Filter>
+    </ClCompile>
     <ClCompile Include="Control\UIPageControl.cpp">
       <Filter>Source Files\Control</Filter>
     </ClCompile>
@@ -395,6 +407,21 @@
       <Filter>Header Files\Utils</Filter>
     </ClInclude>
     <ClInclude Include="Control\UILoading.h">
+      <Filter>Header Files\Control</Filter>
+    </ClInclude>
+    <ClInclude Include="Control\UIMarkdown.h">
+      <Filter>Header Files\Control</Filter>
+    </ClInclude>
+    <ClInclude Include="Control\Markdown\MarkdownParser.h">
+      <Filter>Header Files\Control</Filter>
+    </ClInclude>
+    <ClInclude Include="Control\Markdown\MarkdownStyle.h">
+      <Filter>Header Files\Control</Filter>
+    </ClInclude>
+    <ClInclude Include="Control\Markdown\MarkdownStyleInternal.h">
+      <Filter>Header Files\Control</Filter>
+    </ClInclude>
+    <ClInclude Include="..\3rd\md4c\md4c.h">
       <Filter>Header Files\Control</Filter>
     </ClInclude>
     <ClInclude Include="Control\UIPageControl.h">

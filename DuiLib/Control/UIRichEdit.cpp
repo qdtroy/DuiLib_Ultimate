@@ -268,14 +268,48 @@ namespace DuiLib {
 		laccelpos = -1;
 	}
 
+	/**
+	 * @brief 仅在文本服务创建成功时解除激活并释放接口。
+	 */
 	CTxtWinHost::~CTxtWinHost()
 	{
-		pserv->OnTxInPlaceDeactivate();
-		pserv->Release();
+		if (pserv) {
+			pserv->OnTxInPlaceDeactivate();
+			pserv->Release();
+		}
 	}
 
 	////////////////////// Create/Init/Destruct Commands ///////////////////////
 
+	/**
+	 * @brief 每种文本服务只保留一份模块引用，避免宿主销毁时卸载仍由外部 OLE 接口使用的代码。
+	 *
+	 * @param modern 是否使用支持宽字符的新版文本服务。
+	 * @return 供本模块共享的句柄，失败时返回空并允许下次重试。
+	 */
+	static HMODULE RichEditModule(bool modern)
+	{
+		// v100 不保证局部静态对象的动态初始化线程安全。只发布成功加载的模块。
+		// 保留的引用随进程结束回收，不在 DLL 卸载回调中调用 FreeLibrary。
+		static PVOID modules[2] = { NULL, NULL };
+		PVOID* slot = &modules[modern ? 1 : 0];
+		PVOID current = InterlockedCompareExchangePointer(slot, NULL, NULL);
+		if (current) return static_cast<HMODULE>(current);
+		HMODULE loaded = ::LoadLibraryW(modern ? L"Msftedit.dll" : L"Riched20.dll");
+		if (!loaded) return NULL;
+		current = InterlockedCompareExchangePointer(slot, loaded, NULL);
+		if (!current) return loaded;
+		::FreeLibrary(loaded);
+		return static_cast<HMODULE>(current);
+	}
+
+	/**
+	 * @brief 初始化文本宿主并取得文本服务，创建失败时安全退出。
+	 *
+	 * @param re 所属富文本控件。
+	 * @param pcs 窗口初始参数。
+	 * @return 成功取得并初始化文本服务时为真。
+	 */
 	BOOL CTxtWinHost::Init(CRichEditUI *re, const CREATESTRUCT *pcs)
 	{
 		IUnknown *pUnk = NULL;
@@ -322,26 +356,26 @@ namespace DuiLib {
 
 		fInplaceActive = TRUE;
 
-		PCreateTextServices TextServicesProc = NULL;
-#ifdef _UNICODE		
-		HMODULE hmod = LoadLibrary(_T("Msftedit.dll"));
+#ifdef _UNICODE
+		HMODULE hmod = RichEditModule(true);
+#elif DUILIB_USE_MARKDOWN
+		HMODULE hmod = re->GetInterface(DUI_CTR_MARKDOWN) ? RichEditModule(true) : NULL;
+		if (!hmod) hmod = RichEditModule(false);
 #else
-		HMODULE hmod = LoadLibrary(_T("Riched20.dll"));
+		HMODULE hmod = RichEditModule(false);
 #endif
-		if (hmod) {
-			TextServicesProc = (PCreateTextServices)GetProcAddress(hmod,"CreateTextServices");
-		}
-		if (TextServicesProc != NULL) {
-			HRESULT hr = TextServicesProc(NULL, this, &pUnk);
-		}
-
+		if (!hmod) return FALSE;
+		PCreateTextServices TextServicesProc = (PCreateTextServices)GetProcAddress(hmod, "CreateTextServices");
+		if (!TextServicesProc) return FALSE;
+		hr = TextServicesProc(NULL, this, &pUnk);
+		if (FAILED(hr) || !pUnk) return FALSE;
 		hr = pUnk->QueryInterface(IID_ITextServices,(void **)&pserv);
 
 		// Whether the previous call succeeded or failed we are done
 		// with the private interface.
 		pUnk->Release();
 
-		if(FAILED(hr))
+		if(FAILED(hr) || !pserv)
 		{
 			goto err;
 		}

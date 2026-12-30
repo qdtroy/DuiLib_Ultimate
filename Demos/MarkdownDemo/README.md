@@ -35,6 +35,21 @@ The fourth article includes five languages, emoji, headings, quotes, lists, code
 
 Open [MarkdownDemo.vcxproj](MarkdownDemo.vcxproj), select Win32 or x64 and press F5. The default toolset is VS2010 v100. The original library requires ATL, a Windows SDK and code page 936. New C++ sources use UTF-8 with BOM. The project builds independently and places the sample stylesheet beside the executable.
 
+## VS2010 v100
+
+分别从 VS2010 的 Win32 和 x64 开发者命令环境启动 PowerShell，并在仓库根目录执行对应的一行。需要 ATL、Windows SDK、匹配的运行库及开发者工具。脚本在临时目录中编译原库并运行真实工厂测试。每个平台验证 16 种组合，包含两种字符集、调试与发布、静态库与 DLL、默认开启与显式关闭。开启时另跑 4 种 Unicode 控件测试。若已用脚本生成相同源码的库，可加 `-ReuseLibraries` 仅重新编译和运行测试。
+
+Run each line from the repository root in PowerShell initialized with the corresponding VS2010 developer environment. The [test script](VerifyMarkdown.ps1) requires ATL, the Windows SDK and matching runtimes. Each architecture covers 16 factory configurations and 4 additional Unicode rendering checks. Use `-OutputRoot` for a dedicated build directory.
+
+```powershell
+.\Demos\MarkdownDemo\VerifyMarkdown.ps1 -Platform Win32
+.\Demos\MarkdownDemo\VerifyMarkdown.ps1 -Platform x64
+```
+
+[Reader.h](Reader.h) 为两个示例提供右侧细滑块，支持悬停展开和拖动。通知示例使用分层窗口和透明边缘，并按显示器工作区限制尺寸。原生 XML 工厂用法见 [Sample.h](Sample.h) 和 [FactoryCheck.cpp](FactoryCheck.cpp)。
+
+Both views use the same hover-expanding scrollbar. The notification demo uses a layered window with antialiased superellipse corners and fits the monitor work area. These visuals are local to the demo. See Sample.h for standard XML construction.
+
 ## CMake / CTest
 
 从仓库根目录运行下列命令。示例使用 Visual Studio 2022。对于 Visual Studio 2026，将生成器改为 `Visual Studio 18 2026`。Win32 使用另一个构建目录和 `-A Win32`。

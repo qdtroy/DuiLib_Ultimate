@@ -1,50 +1,12 @@
 ﻿#include "../../UIlib.h"
 
 #if DUILIB_USE_MARKDOWN
+#include "MarkdownStyleInternal.h"
 #include <windows.h>
 #include <algorithm>
 #include <cwctype>
 
 namespace DuiLib {
-/**
- * @brief 构造默认的舒展样式。
- */
-MarkdownStyle::MarkdownStyle()
-    : fontSize(16),
-      lineHeight(26),
-      paddingX(30),
-      paragraphGap(12),
-      fontFamily(L"Microsoft YaHei UI"),
-      codeFont(L"Consolas"),
-      color(0xff324155),
-      headingColor(0xff152639),
-      accent(0xff1261b9),
-      quoteBackground(0xffeef5ff),
-      codeBackground(0xfff1f4f8),
-      imageMaxHeight(480) {
-    const int sizes[] = {26, 19, 18, 17, 16, 16};
-    std::copy(sizes, sizes + headings.size(), headings.begin());
-}
-
-/**
- * @brief 获取紧凑排版。
- *
- * @return 独立的样式副本。
- */
-MarkdownStyle MarkdownStyle::PresetB() {
-    MarkdownStyle s;
-    s.fontSize = 14;
-    s.lineHeight = 22;
-    s.paddingX = 20;
-    s.paragraphGap = 8;
-    const int sizes[] = {22, 17, 16, 15, 14, 14};
-    std::copy(sizes, sizes + s.headings.size(), s.headings.begin());
-    s.accent = 0xff006f72;
-    s.quoteBackground = 0xffeef7f6;
-    s.codeBackground = 0xfff2f5f6;
-    return s;
-}
-
 /**
  * @brief 检查样式能否应用。
  *

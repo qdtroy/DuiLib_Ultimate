@@ -25,19 +25,59 @@ struct Block {
     std::wstring image; ///< 仅传递给宿主的图片标识。
 };
 
-// v100 的 /MT DLL 具有独立 CRT 堆，构造、复制与析构必须由同一个模块负责。
-struct UILIB_API Document {
-    std::wstring text; ///< 使用单个回车分段，与 RichEdit 选区一致。
-    std::vector<Block> blocks; ///< 按文档顺序记录的段落。
-    std::vector<Run> runs; ///< 仅记录需要额外格式的区间。
-};
-
+struct Document;
 /**
- * @brief 将 Markdown 转成独立的只读排版模型。
+ * @brief 解析原文，仅在成功后替换输出文档。
  *
  * @param source UTF-16 原文。
- * @param output 成功时替换的文档。
- * @return 解析是否成功。
+ * @param output 由控件库持有存储的解析结果。
+ * @return 是否解析成功。
  */
 UILIB_API bool Parse(const std::wstring& source, Document& output);
+
+// 保持 doc.text、doc.blocks 和 doc.runs 的读取方式。可变存储始终由解析模块管理。
+struct UILIB_API Document {
+private:
+    std::wstring text_; ///< 正文缓冲区。
+    std::vector<Block> blocks_; ///< 段落缓冲区。
+    std::vector<Run> runs_; ///< 行内区间缓冲区。
+
+    friend bool Parse(const std::wstring&, Document&);
+public:
+    /**
+     * @brief 创建空文档并绑定只读视图。
+     */
+    Document();
+
+    /**
+     * @brief 复制内容并将只读视图绑定到自身。
+     *
+     * @param other 待复制的文档。
+     */
+    Document(const Document& other);
+
+    /**
+     * @brief 转移文档缓冲区。
+     *
+     * @param other 移出后为空的文档。
+     */
+    Document(Document&& other);
+
+    /**
+     * @brief 在库内交换或复制内容，原有视图仍绑定本对象。
+     *
+     * @param other 待接收的文档。
+     * @return 当前文档。
+     */
+    Document& operator=(Document other);
+
+    /**
+     * @brief 在分配文档的模块内释放存储。
+     */
+    ~Document();
+
+    const std::wstring& text; ///< 以回车分段的只读正文。
+    const std::vector<Block>& blocks; ///< 按原文顺序排列的只读段落。
+    const std::vector<Run>& runs; ///< 只读行内样式区间。
+};
 } }

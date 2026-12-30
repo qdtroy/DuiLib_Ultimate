@@ -1,4 +1,5 @@
 ﻿#include "Sample.h"
+#include "Reader.h"
 #include "NoticeWindow.h"
 #include <windowsx.h>
 #include <math.h>
@@ -71,12 +72,52 @@ void Card(Graphics& g, int x, int y, int w, int h, ARGB ink) {
     g.FillPath(&brush,&path);
 }
 
+/**
+ * @brief 按三次超椭圆的像素覆盖率生成预乘透明边缘，四角共用同一组采样。
+ *
+ * @param top 顶行左端的 BGRA 像素地址。
+ * @param stride 下一行的有符号字节偏移。
+ * @param width 窗口宽度。
+ * @param height 窗口高度。
+ * @param radius 连续曲线的切点距边角的像素数。
+ * @param paint 已重新绘制的区域，防止重复预乘。
+ */
+void RoundCorners(BYTE* top, int stride, int width, int height, int radius, const RECT& paint) {
+    const int r = (std::min)(radius,(std::min)(width,height)/2);
+    if (r <= 0 || (paint.left >= r && paint.right <= width-r) ||
+        (paint.top >= r && paint.bottom <= height-r)) return;
+    const double limit = double(r)*r*r;
+    for (int y=0; y<r; ++y) {
+        for (int x=0; x<r; ++x) {
+            const double u = r-x, v = r-y;
+            if (u*u*u + v*v*v <= limit) break;
+            unsigned coverage = 0;
+            for (int iy=0; iy<4; ++iy) {
+                const double dy = v - (iy+0.5)/4;
+                for (int ix=0; ix<4; ++ix) {
+                    const double dx = u - (ix+0.5)/4;
+                    if (dx*dx*dx + dy*dy*dy <= limit) ++coverage;
+                }
+            }
+            for (int side=0; side<4; ++side) {
+                const int px = side & 1 ? width-1-x : x;
+                const int py = side & 2 ? height-1-y : y;
+                if (px<paint.left || px>=paint.right || py<paint.top || py>=paint.bottom) continue;
+                BYTE* pixel = top + stride*py + 4*px;
+                for (int channel=0; channel<3; ++channel)
+                    pixel[channel] = BYTE((pixel[channel]*coverage+8)/16);
+                pixel[3] = BYTE((255*coverage+8)/16);
+            }
+        }
+    }
+}
+
 class Notices : public CVerticalLayoutUI {
 public:
     /**
      * @brief 建立只包含一个原生 Markdown 阅读器的双栏示例。
      */
-    Notices() : reader_(new CMarkdownUI), dark_(false), selected_(0) {
+    Notices() : reader_(new DemoReader), dark_(false), selected_(0) {
         RECT inset = {282, 142, 10, 16};
         SetInset(inset);
         reader_->SetSmoothRendering(true);
@@ -145,6 +186,27 @@ public:
     void Click(int x, int y) {
         if (x >= 675 && x < 787 && y >= 14 && y < 50) Theme(!dark_);
         if (x >= 12 && x < 270 && y >= 119 && (y-119)%86 < 76) Select((y-119)/86);
+    }
+
+    /**
+     * @brief 在 DuiLib 上传分层窗口位图前处理实际重绘的四角。
+     *
+     * @param dc 管理器当前使用的离屏设备。
+     * @param paint 本轮更新的客户区。
+     */
+    virtual void DoPostPaint(HDC dc, const RECT& paint) {
+        DIBSECTION dib = {};
+        if (::GetObject(GetCurrentObject(dc,OBJ_BITMAP),sizeof(dib),&dib) != sizeof(dib) ||
+            !dib.dsBm.bmBits || dib.dsBm.bmBitsPixel != 32) return;
+        GdiFlush();
+        int stride = dib.dsBm.bmWidthBytes;
+        BYTE* top = static_cast<BYTE*>(dib.dsBm.bmBits);
+        if (dib.dsBmih.biHeight > 0) {
+            top += stride*(dib.dsBm.bmHeight-1);
+            stride = -stride;
+        }
+        RoundCorners(top,stride,dib.dsBm.bmWidth,dib.dsBm.bmHeight,
+                     GetManager()->GetDPIObj()->Scale(32),paint);
     }
 
     /**
@@ -219,10 +281,16 @@ public:
      *
      * @param owner 父窗口。
      * @param dark 初始配色。
-     * @param dpi 父窗口的每英寸像素数。
+     * @param dpi 首选显示比例对应的 DPI。
+     * @param work 父窗口所在显示器的可用工作区。
      * @return 阅读器是否初始化成功。
      */
-    bool Init(HWND owner, bool dark, int dpi) {
+    bool Init(HWND owner, bool dark, int dpi, const RECT& work) {
+        const int width = work.right - work.left;
+        const int height = work.bottom - work.top;
+        // 以同一比例缩放布局、字体、圆角及鼠标坐标，给任务栏和工作区边缘留出空间。
+        dpi = (std::min)(dpi, (std::min)((width - 16) * 96 / 840, (height - 16) * 96 / 620));
+        if (dpi <= 0) return false;
         const int w = MulDiv(840,dpi,96), h = MulDiv(620,dpi,96);
         if (!Create(owner,_T("通知中心 · 本地示例"),WS_POPUP | WS_CLIPCHILDREN,0,
                     0,0,w,h)) return false;
@@ -231,12 +299,48 @@ public:
         if (!manager_.AttachDialog(panel_)) return false;
         // 窗口已按 DPI 创建，仅初始化布局比例。SetDPI 会重设窗口大小并访问根布局。
         manager_.GetDPIObj()->SetScale(dpi);
-        const int corner = MulDiv(34, dpi, 96);
-        HRGN region = CreateRoundRectRgn(0, 0, w+1, h+1, corner, corner);
-        if (region && !::SetWindowRgn(m_hWnd, region, FALSE)) DeleteObject(region);
+        manager_.SetLayered(true);
+        if (!manager_.IsLayered() || !manager_.AddPostPaint(panel_)) return false;
         panel_->Theme(dark);
-        CenterWindow();
+        ::SetWindowPos(m_hWnd, NULL, work.left + (width-w)/2, work.top + (height-h)/2,
+                       w, h, SWP_NOZORDER | SWP_NOACTIVATE);
         return panel_->Select(0);
+    }
+
+    /**
+     * @brief 检查模拟工作区下的真实窗口边界、正文绘制和主题切换。
+     *
+     * @param work 模拟的工作区。
+     * @param expected 期望使用的布局 DPI。
+     * @return 窗口未越界且正文区内有文字像素时为真。
+     */
+    bool CheckScale(const RECT& work, int expected) {
+        RECT screen = {}, bounds = {};
+        if (!::GetWindowRect(m_hWnd, &screen) || !::GetClientRect(m_hWnd, &bounds) ||
+            screen.left < work.left || screen.top < work.top ||
+            screen.right > work.right || screen.bottom > work.bottom ||
+            int(manager_.GetDPIObj()->GetDPI()) != expected ||
+            bounds.right != MulDiv(840,expected,96) || bounds.bottom != MulDiv(620,expected,96))
+            return false;
+        panel_->SetPos(bounds);
+        if (!panel_->Select(3)) return false;
+        panel_->Click(720,32);
+        panel_->SetPos(bounds);
+        Bitmap bitmap(bounds.right,bounds.bottom,PixelFormat24bppRGB);
+        Graphics g(&bitmap);
+        HDC dc = g.GetHDC();
+        if (!dc) return false;
+        const bool ok = panel_->Paint(dc,bounds,NULL);
+        g.ReleaseHDC(dc);
+        if (!ok) return false;
+        Color pixel;
+        if (bitmap.GetPixel(MulDiv(300,expected,96),MulDiv(74,expected,96),&pixel) != Ok ||
+            pixel.GetR() >= 128) return false;
+        for (int y=155; y<350; y+=2)
+            for (int x=315; x<735; x+=2)
+                if (bitmap.GetPixel(MulDiv(x,expected,96),MulDiv(y,expected,96),&pixel) == Ok &&
+                    pixel.GetR() > 155) return true;
+        return false;
     }
 
     /**
@@ -255,7 +359,8 @@ public:
             if (i == 2 && !panel_->Select(3)) return false;
             if (i) panel_->Click(720,32);
             const bool isDark = (i % 2 == 0) ? dark : !dark;
-            Bitmap bitmap(840,620,PixelFormat24bppRGB);
+            panel_->SetPos(bounds);
+            Bitmap bitmap(840,620,PixelFormat32bppARGB);
             Graphics g(&bitmap);
             HDC dc = g.GetHDC();
             if (!dc) return false;
@@ -264,6 +369,26 @@ public:
             Color sample;
             if (!ok || bitmap.GetPixel(300,74,&sample) != Ok || (sample.GetR()<128) != isDark)
                 return false;
+            BitmapData data = {};
+            Rect box(0,0,840,620);
+            if (bitmap.LockBits(&box,ImageLockModeRead|ImageLockModeWrite,PixelFormat32bppPARGB,&data) != Ok)
+                return false;
+            BYTE* top = static_cast<BYTE*>(data.Scan0);
+            for (int y=0; y<620; ++y)
+                for (int x=0; x<840; ++x) top[y*data.Stride+x*4+3] = 255;
+            RoundCorners(top,data.Stride,840,620,32,bounds);
+            bool edge = false;
+            for (int x=0; x<32; ++x)
+                if (top[x*4+3]>0 && top[x*4+3]<255) edge = true;
+            const bool corners = !top[3] && !top[839*4+3] &&
+                !top[619*data.Stride+3] && !top[619*data.Stride+839*4+3];
+            if (bitmap.UnlockBits(&data) != Ok || !edge || !corners) return false;
+            if (i == 2 || i == 3) {
+                // 超长文章的滑块应出现在右侧留白，且与正文区保持间隔。
+                Color thumb;
+                if (bitmap.GetPixel(819,164,&thumb) != Ok || thumb.GetR() < 90 || thumb.GetR() > 170)
+                    return false;
+            }
             wchar_t path[64];
             const wchar_t* theme = isDark ? L"dark" : L"light";
             if (i < 2) swprintf_s(path, L"notice-%s.png", theme);
@@ -331,11 +456,25 @@ bool ShowNotices(HWND owner, bool dark, bool check) {
     int dpi = check ? 96 : GetDeviceCaps(dc,LOGPIXELSX);
     ReleaseDC(owner,dc);
     NoticeWindow window;
-    bool ok = window.Init(owner, dark, dpi);
+    MONITORINFO info = {};
+    info.cbSize = sizeof(info);
+    if (!GetMonitorInfo(MonitorFromWindow(owner,MONITOR_DEFAULTTONEAREST), &info)) return false;
+    const RECT reference = {0,0,1024,768};
+    bool ok = window.Init(owner, dark, dpi, check ? reference : info.rcWork);
     if (ok && check) {
         ok = window.Check(dark);
         ::SendMessage(window.GetHWND(), WM_CLOSE, 0, 0);
         if (IsWindow(window.GetHWND())) ok = false;
+    }
+    if (ok && check) {
+        // 同时验证 200% 原比例、受限高度以及负坐标显示器受限宽度。
+        const RECT work[] = {{0,0,2560,1400}, {0,0,1920,1040}, {-800,0,0,760}};
+        const int expected[] = {192,158,89};
+        for (int i=0; ok && i<3; ++i) {
+            NoticeWindow scaled;
+            ok = scaled.Init(owner, false, 192, work[i]) && scaled.CheckScale(work[i],expected[i]);
+            if (IsWindow(scaled.GetHWND())) ::DestroyWindow(scaled.GetHWND());
+        }
     }
     if (ok && !check) window.ShowModal();
     if (IsWindow(window.GetHWND())) DestroyWindow(window.GetHWND());

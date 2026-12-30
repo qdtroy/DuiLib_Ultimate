@@ -22,17 +22,19 @@ Win32 使用不同的构建目录并改为 `-A Win32`。Debug 同时替换两处
 
 ## 接入现有项目
 
-Unicode 与 ANSI 工程均**默认开启**。请同步重建库和宿主，保持平台、运行库、字符集、静态或动态链接配置以及开关一致。开启时 DLL 增加导出，避免按序号绑定。升级时移除旧版扩展源码、手工注册和重复的 MD4C 编译项。
+Unicode 与 ANSI 工程均**默认开启**。请同步重建库和宿主，保持平台、运行库、字符集、静态或动态链接配置以及开关一致。开启时 DLL 增加导出，避免按序号绑定。升级时移除旧版扩展源码、手工注册和重复的 MD4C 编译项。全局工厂优先于 XML 回调，原来使用同名 `<Markdown>` 的自定义控件应改名或关闭内置控件。
 
 - Visual Studio 直接编译 DuiLib/DuiLib.vcxproj。关闭时给 MSBuild 传入 `/p:DuiLibUseMarkdown=false`，宿主同时定义 `DUILIB_USE_MARKDOWN=0`。也可在宿主的工程设置之后、源文件列表之前导入 [Markdown.props](Markdown.props)，并传入相同的属性。属性表负责设置宏，库工程负责选择源文件。
-- CMake 通过 `-DDUILIB_USE_MARKDOWN=OFF` 关闭。DuiLib 目标自动传递宏。自建目标可包含 [Markdown.cmake](Markdown.cmake)，调用 `duilib_configure_markdown(my_target "${dui}")`，其中 dui 为 DuiLib 目录的绝对路径。若已扫描 Control 目录，先排除 UIMarkdown.cpp。
+- CMake 通过 `-DDUILIB_USE_MARKDOWN=OFF` 关闭。通过 `target_link_libraries` 链接 DuiLib 目标时自动传递宏。直接链接 .lib 路径时，宿主也需显式设置相同的宏。自建目标可包含 [Markdown.cmake](Markdown.cmake)，调用 `duilib_configure_markdown(my_target "${dui}")`，其中 dui 为 DuiLib 目录的绝对路径。若已扫描 Control 目录，先排除 UIMarkdown.cpp。
 - 手工编译时加入 Control/UIMarkdown.cpp、Control/Markdown 下的 MarkdownParser.cpp 和 MarkdownStyle.cpp、3rd/md4c/md4c.c。把 3rd 加入包含路径，给解析器和 md4c.c 单独定义 `MD4C_USE_UTF16` 和 `md_parse=duilib_md4c_parse_utf16`。MD4C 使用 C 编译，不使用 C++ 预编译头。链接 GDI+。关闭时排除这四个源文件并将宏设为 0。发布时保留 [MD4C 许可](../../../3rd/md4c/LICENSE.md) 和 [DuiLib 许可](../../../LICENSE)。
 
 包含 `UIlib.h` 后即可用全局工厂创建控件，见 [Sample.h](../../../Demos/MarkdownDemo/Sample.h)。在界面线程操作控件。后台可调用 `Markdown::Parse`，成功后将原始解析结果交给界面线程调用 `view->SetParsedDocument(std::move(document))`。
 
+`MarkdownStyle` 是调用方持有的值。可以复制 `GetMarkdownStyle()` 的结果、更改 `fontFamily` 或 `codeFont`，再交给 `SetMarkdownStyle`。不要保存指向已销毁控件的样式引用。`Markdown::Document` 的 text、blocks、runs 为只读视图，后台重新解析时请使用独立的输出对象。
+
 ### 多语言与本地字体
 
-ANSI 工程显示多语言正文也用宽字符串 `SetMarkdown`。通过 SetText 和 XML 属性传递的 TCHAR 文本受当前代码页限制。ANSI 下仅 Markdown 优先加载 Msftedit。常用 emoji 和韩文分别使用 Segoe UI Emoji 和 Malgun Gothic 回退。实际显示取决于系统字体和 RichEdit 版本，可能为单色，复杂组合与彩色表情无法保证。
+ANSI 工程显示多语言正文也用宽字符串 `SetMarkdown`。通过 SetText 和 XML 属性传递的 TCHAR 文本受当前代码页限制。ANSI 下仅 Markdown 优先加载 Msftedit。韩文音节和基本平面符号优先使用指定的正文或代码字体。字形缺失时分别尝试 Malgun Gothic 和 Segoe UI Emoji，常见补充平面表情直接使用 Segoe UI Emoji。为避免长篇混排反复触发重排，每次最多手动设置 128 个回退区间，超过 4096 个 UTF-16 单元的文章最多设置 32 个，后续交由 RichEdit 处理。实际显示取决于系统字体和 RichEdit 版本，可能为单色，复杂组合与彩色表情无法保证。
 
 初始化 GDI+ 后，C++ 可调用 `view->SetFontFile(L"C:\\Fonts\\Reader.ttf", L"Reader")`，参数为可信本地文件的绝对路径和文件内的真实字体家族名。支持系统能识别的 TTF、OTF、TTC，最大 64 MiB。校验成功后仅在进程内注册，各控件独立持有注册句柄。失败保留当前设置，替换、调用 `ClearFontFile()` 或析构时释放。文件字体临时覆盖正文字体，代码和回退字体独立。XML 的 `mdfontfamily` 与 JSON 的 `fontFamily` 仅引用名称。
 
@@ -60,7 +62,7 @@ if (view) {
 
 - SetMarkdown 在解析成功后替换正文，传空串清空。SetText 也按 Markdown 解释。请勿绕过模型直接调用 ReplaceSel、StreamIn 等继承的编辑接口。
 - SetLinkHandler 接收原始目标字符串，不执行跳转。宿主自行区分业务标识与允许的外链，并负责校验。回调期间不要同步销毁窗口。
-- SetImageProvider 接受图片标识，返回共享 Gdiplus::Image。只做本地缓存查询。未命中时显示替代文字，宿主可异步加载完成后在 UI 线程调用 RefreshImages。控件不自动访问 URL 或读取文档里指定的路径。若图片从流创建，宿主须确保底层流与图片同寿命。
+- SetImageProvider 接受图片标识，返回共享 Gdiplus::Image。只做本地缓存查询。查询中不要同步销毁控件。回调若切换文章或替换提供器，控件会丢弃旧结果并重试一次。持续切换时保留最新文章的替代文字，等待下次刷新。未命中时显示替代文字，宿主可异步加载完成后在 UI 线程调用 RefreshImages。控件不自动访问 URL 或读取文档里指定的路径。若图片从流创建，宿主须确保底层流与图片同寿命。
 - 支持 H1–H6、段落、加粗、斜体、删除线、列表、引用、分隔线、代码、链接和按比例缩放的独占行图片。图片命中后用等长占位符保留选区索引。复制采用原生纯文本选区，不复制图片。HTML 按普通文字处理。只解码 amp、lt、gt、quot、apos、nbsp 这六个常用实体。不提供表格、语法高亮或通用网页布局。
 - 输入上限为 1,048,576 个 UTF-16 单元，最多 8,192 段、32,768 个样式区间、32 层列表、链接及图片目标各 2,048 个单元。实际使用建议将过长的文章分篇，排版在 UI 线程进行。
 
@@ -96,4 +98,4 @@ if (view) {
 
 核心来自 [MD4C release-0.5.3](https://github.com/mity/md4c/tree/472c417005c2c71b8617de4f7b8d6b30411d78f4)，MIT 许可。保留源文件和许可。md4c.c 的 MD_ANALYZE_NOSKIP_EMPH 分支将字符集合字面量改用已有的 _T 宏，匹配 UTF-16 的 md_strchr，消除 MSVC C4133。md4c.h 仅移除注释行尾空格。
 
-CTest 的 demo-smoke 隐藏启动真实示例，markdown 使用本地合成文档验证解析、窗口内格式、选区、鼠标消息、滚动、配置、平滑开关、局部重绘与 DPI。图片在测试工作目录下生成。SizeBaseline、SizeCore 和 SizeFull 采用同一探针，分别使用原始 RichEdit、Markdown 控件、额外引用样式文件入口。全局工厂会引用控件，比较实际体积时应在相同配置下分别开启和关闭后测量同一个库文件。
+[VS2010 完整矩阵的复现方法](../../../Demos/MarkdownDemo/README.md#vs2010-v100) 覆盖静态库、DLL、Unicode 和 ANSI。CTest 的 demo-smoke 隐藏启动真实示例，markdown 使用本地合成文档验证解析、窗口内格式、选区、鼠标消息、滚动、配置、平滑开关、局部重绘与 DPI。图片在测试工作目录下生成。SizeBaseline、SizeCore 和 SizeFull 采用同一探针，分别使用原始 RichEdit、Markdown 控件、额外引用样式文件入口。全局工厂会引用控件，比较实际体积时应在相同配置下分别开启和关闭后测量同一个库文件。

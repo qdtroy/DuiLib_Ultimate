@@ -22,13 +22,19 @@ struct Inline {
     std::wstring link; ///< 当前链接。
 };
 
+struct ParsedData {
+    std::wstring text; ///< 使用单个回车分段，与 RichEdit 选区一致。
+    std::vector<Block> blocks; ///< 按文档顺序记录的段落。
+    std::vector<Run> runs; ///< 仅记录需要额外格式的区间。
+};
+
 struct Builder {
     /**
      * @brief 初始化解析状态，预留一个基础样式层。
      */
     Builder() : spans(1), quotes(0), images(0), active(false), prefix(false) {}
 
-    Document doc; ///< 尚未提交的解析结果。
+    ParsedData doc; ///< 尚未提交的解析结果。
     std::vector<List> lists; ///< 每层列表的计数器。
     std::vector<Inline> spans; ///< 样式栈始终保留基础层。
     unsigned quotes; ///< 引用深度。
@@ -234,6 +240,49 @@ int receive(MD_TEXTTYPE type, const MD_CHAR* text, MD_SIZE size, void* user) {
 }
 
 /**
+ * @brief 初始化空缓冲区并绑定只读引用。
+ */
+Document::Document() : text(text_), blocks(blocks_), runs(runs_) {}
+
+/**
+ * @brief 在当前模块复制解析结果。
+ *
+ * @param other 原文档。
+ */
+Document::Document(const Document& other)
+    : text_(other.text_), blocks_(other.blocks_), runs_(other.runs_),
+      text(text_), blocks(blocks_), runs(runs_) {}
+
+/**
+ * @brief 从另一文档接收全部存储。
+ *
+ * @param other 移动源。
+ */
+Document::Document(Document&& other) : text(text_), blocks(blocks_), runs(runs_) {
+    text_.swap(other.text_);
+    blocks_.swap(other.blocks_);
+    runs_.swap(other.runs_);
+}
+
+/**
+ * @brief 与传入的独立副本交换内容，避免跨模块释放容器。
+ *
+ * @param other 待接收的文档。
+ * @return 当前文档。
+ */
+Document& Document::operator=(Document other) {
+    text_.swap(other.text_);
+    blocks_.swap(other.blocks_);
+    runs_.swap(other.runs_);
+    return *this;
+}
+
+/**
+ * @brief 在解析模块释放文档容器。
+ */
+Document::~Document() {}
+
+/**
  * @brief 将 Markdown 转成独立的只读排版模型。
  *
  * @param source UTF-16 原文。
@@ -253,9 +302,9 @@ bool Parse(const std::wstring& source, Document& output) {
     if (md_parse(source.c_str(), static_cast<MD_SIZE>(source.size()), &parser, &b)) return false;
     // 空图片可在行内回调中单独生成段落，最后一次回调后也需核对总数。
     if (b.doc.blocks.size() > 8192 || b.doc.runs.size() > 32768) return false;
-    output.text.swap(b.doc.text);
-    output.blocks.swap(b.doc.blocks);
-    output.runs.swap(b.doc.runs);
+    output.text_.swap(b.doc.text);
+    output.blocks_.swap(b.doc.blocks);
+    output.runs_.swap(b.doc.runs);
     return true;
 }
 } }

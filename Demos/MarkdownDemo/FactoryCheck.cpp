@@ -17,7 +17,7 @@ using namespace DuiLib;
  * @return 当前显示的正文。
  */
 static std::wstring ReadWide(CMarkdownUI& view) {
-    wchar_t data[2048] = {};
+    wchar_t data[10000] = {};
     GETTEXTEX query = {};
     query.cb = sizeof(data);
     query.codepage = 1200;
@@ -39,6 +39,13 @@ static int CheckBaseline(CMarkdownUI& view) {
     style.lineHeight = 28;
     VERIFY_MD(view.SetMarkdownStyle(style));
     VERIFY_MD(view.SetMarkdown(L"正片开始　**正片开始**　正片开始"));
+    // 仅在与截图一致的 96 DPI、微软雅黑 UI 环境下断言光学中心。
+    const int dpi = view.GetManager()->GetDPIObj()->GetDPI();
+    HDC paint = view.GetManager()->GetPaintDC();
+    Gdiplus::FontFamily expected(style.fontFamily.c_str());
+    const bool calibrated = dpi == 96 && GetDeviceCaps(paint,LOGPIXELSY) == 96 &&
+                            expected.GetLastStatus() == Gdiplus::Ok;
+    const int lineHeight = MulDiv(style.lineHeight,dpi,96);
     for (int smooth = 0; smooth < 2; ++smooth) {
         view.SetSmoothRendering(smooth != 0);
         RECT bounds = view.GetPos();
@@ -49,12 +56,13 @@ static int CheckBaseline(CMarkdownUI& view) {
         VERIFY_MD(dc && view.Paint(dc,bounds,NULL));
         canvas.ReleaseHDC(dc);
         const int y = view.GetCharPos(0).y;
+        int normalCenter = 0;
         for (int run = 0; run < 3; ++run) {
             POINT origin = view.GetCharPos(5*run);
             VERIFY_MD(origin.y == y);
             int left = origin.x, right = view.GetCharPos(5*run+4).x;
-            int first = y+28, last = y-1;
-            for (int row=y; row<y+28; ++row) {
+            int first = y+lineHeight, last = y-1;
+            for (int row=y; row<y+lineHeight; ++row) {
                 for (int x=left; x<right; ++x) {
                     Gdiplus::Color pixel;
                     if (bitmap.GetPixel(x,row,&pixel) == Gdiplus::Ok && pixel.GetR()<180) {
@@ -65,10 +73,127 @@ static int CheckBaseline(CMarkdownUI& view) {
                 }
             }
             VERIFY_MD(last >= first);
+            // 比较墨迹中心的两倍，允许粗体上下扩张和半像素取整，拒绝整体下移一像素。
+            if (run == 0) normalCenter = first + last;
+            if (calibrated) VERIFY_MD(abs(first + last - normalCenter) <= 1);
             std::fprintf(stderr,"smooth=%d run=%d y=%d ink=%d..%d\n",smooth,run,y,first,last);
         }
     }
     view.ClearMarkdownStyle();
+    return 0;
+}
+
+/**
+ * @brief 在宿主侧扩容、复制并销毁样式字符串，覆盖旧运行库的跨模块场景。
+ *
+ * @param view 已绑定控件树的阅读器。
+ * @return 样式始终由各自模块拥有时为零。
+ */
+static int CheckStyleOwnership(CMarkdownUI& view) {
+    MarkdownStyle local;
+    local.codeFont = L"Lucida Sans Typewriter";
+    local.fontFamily = L"Microsoft JhengHei UI Light";
+    VERIFY_MD(view.SetMarkdownStyle(local));
+    MarkdownStyle copy = view.GetMarkdownStyle();
+    copy.codeFont.assign(31,L'C');
+    copy.fontFamily.assign(31,L'F');
+    VERIFY_MD(view.SetMarkdownStyle(copy));
+    copy = MarkdownStyle::PresetB();
+    VERIFY_MD(view.GetMarkdownStyle().fontFamily.size() == 31);
+    copy.fontFamily = L"Arial";
+    copy.codeFont = L"Arial";
+    VERIFY_MD(view.SetMarkdownStyle(copy));
+    copy.codeFont.assign(32,L'X');
+    VERIFY_MD(!view.SetMarkdownStyle(copy));
+    VERIFY_MD(view.GetMarkdownStyle().codeFont == L"Arial");
+    view.ClearMarkdownStyle();
+    return 0;
+}
+
+/**
+ * @brief 检查查询图片时切换正文、重复刷新与撤换提供器。
+ *
+ * @param view 真实窗口中的 Markdown 控件。
+ * @return 新正文和图片引用计数均正确时为零。
+ */
+static int CheckImageRefresh(CMarkdownUI& view) {
+    typedef std::shared_ptr<Gdiplus::Image> ImagePtr;
+    view.SetImageProvider(CMarkdownUI::ImageProvider());
+    VERIFY_MD(view.SetMarkdown(L""));
+    ImagePtr oldImage = Sample::Picture(L"lake"), current = Sample::Picture(L"lake");
+    int calls = 0;
+    view.SetImageProvider([&](const std::wstring& id) -> ImagePtr {
+        ++calls;
+        if (id == L"first") {
+            view.SetMarkdown(L"切换后的纯文字");
+            return oldImage;
+        }
+        if (id == L"second") {
+            view.SetMarkdown(L"![新图](current)");
+            return oldImage;
+        }
+        view.RefreshImages();
+        return current;
+    });
+    VERIFY_MD(view.SetMarkdown(L"![第一张](first)"));
+    VERIFY_MD(ReadWide(view) == L"切换后的纯文字" && calls == 1 && oldImage.use_count() == 1);
+    VERIFY_MD(view.SetMarkdown(L"![第二张](second)"));
+    VERIFY_MD(calls == 3 && oldImage.use_count() == 1 && current.use_count() == 2);
+    view.SetImageProvider([&](const std::wstring&) -> ImagePtr {
+        view.SetImageProvider(CMarkdownUI::ImageProvider());
+        return oldImage;
+    });
+    VERIFY_MD(oldImage.use_count() == 1 && current.use_count() == 1 && ReadWide(view) == L"新图");
+    calls = 0;
+    view.SetImageProvider([&](const std::wstring&) -> ImagePtr {
+        ++calls;
+        view.SetMarkdown(calls == 1 ? L"![中间](middle)" : L"![最后](last)");
+        return oldImage;
+    });
+    VERIFY_MD(calls == 2 && oldImage.use_count() == 1 && ReadWide(view) == L"最后");
+    bool caught = false;
+    try {
+        view.SetImageProvider([](const std::wstring&) -> ImagePtr { throw 7; });
+    } catch (int error) {
+        caught = error == 7;
+    }
+    VERIFY_MD(caught && ReadWide(view) == L"最后");
+    view.SetImageProvider([&](const std::wstring&) -> ImagePtr { return current; });
+    VERIFY_MD(current.use_count() == 2);
+    view.SetImageProvider(CMarkdownUI::ImageProvider());
+    VERIFY_MD(current.use_count() == 1 && ReadWide(view) == L"最后");
+    return 0;
+}
+
+/**
+ * @brief 在系统具备韩文细体时验证其未被默认字体替换，并覆盖较长的混排文章。
+ *
+ * @param view 已绑定窗口的阅读器。
+ * @return 字体和排版符合预期时为零。
+ */
+static int CheckFallback(CMarkdownUI& view) {
+    wchar_t windows[MAX_PATH] = {};
+    VERIFY_MD(GetWindowsDirectoryW(windows, MAX_PATH) < MAX_PATH && *windows);
+    const std::wstring file = std::wstring(windows) + L"\\Fonts\\malgunsl.ttf";
+    if (GetFileAttributesW(file.c_str()) != INVALID_FILE_ATTRIBUTES) {
+        const wchar_t* family = L"Malgun Gothic Semilight";
+        VERIFY_MD(view.SetFontFile(file,family));
+        VERIFY_MD(view.SetMarkdown(L"한글"));
+        view.SetSel(0,2);
+        CHARFORMAT2W format;
+        ZeroMemory(&format,sizeof(format));
+        format.cbSize = sizeof(format);
+        LRESULT mask = 0;
+        view.TxSendMessage(EM_GETCHARFORMAT,SCF_SELECTION,reinterpret_cast<LPARAM>(&format),&mask);
+        VERIFY_MD((mask & CFM_FACE) && !_wcsicmp(format.szFaceName,family));
+        view.ClearFontFile();
+    }
+    std::wstring mixed;
+    for (int i=0; i<2100; ++i) mixed += L"A\xD83D\xDE80한";
+    DWORD started = GetTickCount();
+    VERIFY_MD(view.SetMarkdown(mixed));
+    VERIFY_MD(ReadWide(view) == mixed);
+    std::fprintf(stderr,"mixed text: %lu ms\n",static_cast<unsigned long>(GetTickCount()-started));
     return 0;
 }
 
@@ -116,7 +241,10 @@ static int CheckReader(HWND window) {
     RECT client = {0, 0, 520, 570};
     manager.GetRoot()->SetPos(client);
     VERIFY_MD(CheckBaseline(*view) == 0);
+    VERIFY_MD(CheckStyleOwnership(*view) == 0);
     VERIFY_MD(CheckFonts(*view) == 0);
+    VERIFY_MD(CheckImageRefresh(*view) == 0);
+    VERIFY_MD(CheckFallback(*view) == 0);
     view->SetAttribute(_T("markdown"), _T("**XML**"));
     VERIFY_MD(ReadWide(*view) == L"XML");
     view->SetText(_T("**text**"));

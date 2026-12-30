@@ -418,6 +418,9 @@
     <ClInclude Include="Control\Markdown\MarkdownStyle.h">
       <Filter>Header Files\Control</Filter>
     </ClInclude>
+    <ClInclude Include="Control\Markdown\MarkdownStyleInternal.h">
+      <Filter>Header Files\Control</Filter>
+    </ClInclude>
     <ClInclude Include="..\3rd\md4c\md4c.h">
       <Filter>Header Files\Control</Filter>
     </ClInclude>

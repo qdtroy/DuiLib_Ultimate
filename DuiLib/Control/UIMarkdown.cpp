@@ -1,8 +1,10 @@
 ﻿#include "../UIlib.h"
 
 #if DUILIB_USE_MARKDOWN
+#include "Markdown/MarkdownStyleInternal.h"
 #include <algorithm>
 #include <fstream>
+#include <share.h>
 #include <utility>
 #include <richole.h>
 #include <textserv.h>
@@ -29,7 +31,7 @@ static COLORREF ToColor(unsigned argb) {
  * @brief 创建只读多行控件并启用自动换行。
  */
 CMarkdownUI::CMarkdownUI()
-    : privateFont_(NULL), hasOverride_(false), width_(0), dpi_(96), dcDpi_(96),
+    : privateFont_(NULL), hasOverride_(false), imageRevision_(0), queryingImages_(false), width_(0), dpi_(96), dcDpi_(96),
       smooth_(false), busy_(false), pressed_(-1), down_() {
     SetMultiLine(true);
     SetRich(true);
@@ -67,7 +69,8 @@ bool CMarkdownUI::SetFontFile(const std::wstring& path, const std::wstring& fami
     MarkdownStyle probe;
     probe.fontFamily = family;
     if (!probe.IsValid()) return false;
-    std::ifstream file(path.c_str(), std::ios::binary | std::ios::ate);
+    // 验证家族和读入字节期间拒绝写入，确保两者来自同一个文件。
+    std::ifstream file(path.c_str(), std::ios::binary | std::ios::ate, _SH_DENYWR);
     if (!file) return false;
     const std::streamoff length = file.tellg();
     if (length <= 0 || length > 64 * 1024 * 1024) return false;
@@ -76,7 +79,8 @@ bool CMarkdownUI::SetFontFile(const std::wstring& path, const std::wstring& fami
     file.seekg(0);
     if (!file.read(&buffer[0], bytes)) return false;
     Gdiplus::PrivateFontCollection collection;
-    if (collection.AddMemoryFont(&buffer[0], bytes) != Gdiplus::Ok) return false;
+    // GDI+ 会缓存内存字体地址，临时缓冲被复用时可能查到上一份字体。
+    if (collection.AddFontFile(path.c_str()) != Gdiplus::Ok) return false;
     Gdiplus::FontFamily match(family.c_str(), &collection);
     if (match.GetLastStatus() != Gdiplus::Ok) return false;
     DWORD count = 0;
@@ -183,10 +187,8 @@ static bool ValidRanges(const Markdown::Document& document) {
  */
 void CMarkdownUI::SetParsedDocument(Markdown::Document document) {
     if (!ValidRanges(document)) return;
-    // v100 不会为 Document 隐式生成移动赋值，逐项交换以避免复制正文。
-    document_.text.swap(document.text);
-    document_.blocks.swap(document.blocks);
-    document_.runs.swap(document.runs);
+    document_ = std::move(document);
+    ++imageRevision_;
     pressed_ = -1;
     RefreshImages();
     if (m_pTwh) { SetSel(0, 0); HomeUp(); }
@@ -298,6 +300,7 @@ void CMarkdownUI::SetLinkHandler(LinkHandler handler) {
  * @param provider 宿主缓存查询，未命中时返回空指针。
  */
 void CMarkdownUI::SetImageProvider(ImageProvider provider) {
+    ++imageRevision_;
     provider_ = std::move(provider);
     RefreshImages();
 }
@@ -306,13 +309,37 @@ void CMarkdownUI::SetImageProvider(ImageProvider provider) {
  * @brief 在宿主图片缓存更新后重新解析占位并保持选区。
  */
 void CMarkdownUI::RefreshImages() {
-    images_.clear();
-    for (size_t i = 0; i < document_.blocks.size(); ++i) {
-        const Markdown::Block& block = document_.blocks[i];
-        if (block.kind != Markdown::Kind::Image || !provider_ || block.image.empty()) continue;
-        auto image = provider_(block.image);
-        if (image && image->GetWidth() && image->GetHeight()) images_[block.start] = std::move(image);
+    // 查询中再次刷新同一版本无需重复进入。切文或更换提供器后，只提交最新结果。
+    if (queryingImages_) return;
+    queryingImages_ = true;
+    try {
+        // 若宿主每次查询都切文，限制同步重试次数，最终以最新文章的替代文字显示。
+        for (int attempt = 0; attempt < 2; ++attempt) {
+            const unsigned revision = imageRevision_;
+            ImageProvider query = provider_;
+            ImageMap next;
+            for (size_t i = 0; query && i < document_.blocks.size(); ++i) {
+                const Markdown::Block& block = document_.blocks[i];
+                if (block.kind != Markdown::Kind::Image || block.image.empty()) continue;
+                const long start = block.start;
+                const std::wstring id = block.image;
+                auto image = query(id);
+                if (revision != imageRevision_) break;
+                if (image && image->GetWidth() && image->GetHeight()) next[start] = std::move(image);
+            }
+            if (revision == imageRevision_) {
+                images_.swap(next);
+                break;
+            }
+            images_.clear();
+        }
+    } catch (...) {
+        queryingImages_ = false;
+        images_.clear();
+        LayoutDocument(true);
+        throw;
     }
+    queryingImages_ = false;
     LayoutDocument(true);
 }
 
@@ -673,24 +700,82 @@ SIZE CMarkdownUI::Fit(Gdiplus::Image& image) const {
     return result;
 }
 
+namespace {
+// 每次排版最多按正文、代码两套字体创建查询环境。按需探测，普通段落不创建 GDI 对象。
+class FontCoverage {
+public:
+    /**
+     * @brief 记住排版使用的实际字体名。
+     *
+     * @param family 由控件样式持有的字体名。
+     */
+    explicit FontCoverage(const std::wstring& family)
+        : family_(family), dc_(NULL), font_(NULL), old_(NULL), checked_(false) {}
+
+    /**
+     * @brief 还原并释放本次排版的字形查询资源。
+     */
+    ~FontCoverage() {
+        if (old_) SelectObject(dc_, old_);
+        if (dc_) DeleteDC(dc_);
+        if (font_) DeleteObject(font_);
+    }
+
+    /**
+     * @brief 检查指定字体本身是否具备目标基本平面字形。
+     *
+     * @param ch 待查的单个 UTF-16 字符。
+     * @return 有对应字形时返回真。
+     */
+    bool Has(wchar_t ch) {
+        if (!checked_) {
+            checked_ = true;
+            dc_ = CreateCompatibleDC(NULL);
+            font_ = CreateFontW(-16, 0, 0, 0, FW_NORMAL, FALSE, FALSE, FALSE, DEFAULT_CHARSET,
+                                OUT_DEFAULT_PRECIS, CLIP_DEFAULT_PRECIS, DEFAULT_QUALITY,
+                                DEFAULT_PITCH, family_.c_str());
+            if (dc_ && font_) old_ = SelectObject(dc_, font_);
+        }
+        if (!old_) return false;
+        std::map<wchar_t, bool>::iterator it = known_.find(ch);
+        if (it != known_.end()) return it->second;
+        WORD glyph = 0;
+        const bool found = GetGlyphIndicesW(dc_, &ch, 1, &glyph, GGI_MARK_NONEXISTING_GLYPHS) == 1 &&
+                           glyph != 0xffff && glyph != 0;
+        known_[ch] = found;
+        return found;
+    }
+
+private:
+    const std::wstring& family_; ///< 当前排版字体名。
+    HDC dc_; ///< 惰性创建的内存设备上下文。
+    HFONT font_; ///< 本次查询使用的字体。
+    HGDIOBJ old_; ///< 恢复设备上下文所需的原字体。
+    bool checked_; ///< 是否尝试过创建查询环境。
+    std::map<wchar_t, bool> known_; ///< 同一次排版内的字形命中缓存。
+};
+
 /**
- * @brief 为旧版 RichEdit 无法自动回退的字符选择 Windows 字体。
+ * @brief 保留宿主提供的韩文与符号字形，缺失时为旧版 RichEdit 指定回退字体。
  *
  * @param text UTF-16 正文。
  * @param pos 当前字符偏移，返回时移到下一个完整字符。
+ * @param coverage 正文或代码的字体覆盖信息。
  * @return 需要单独指定的字体，空指针表示保留原格式。
  */
-static const wchar_t* FallbackFace(const std::wstring& text, size_t& pos) {
+const wchar_t* FallbackFace(const std::wstring& text, size_t& pos, FontCoverage& coverage) {
     unsigned ch = text[pos++];
     if (ch >= 0xd800 && ch <= 0xdbff && pos < text.size() &&
         text[pos] >= 0xdc00 && text[pos] <= 0xdfff) {
         ch = 0x10000 + (ch - 0xd800) * 1024 + text[pos++] - 0xdc00;
     }
-    if (ch >= 0xac00 && ch <= 0xd7a3) return L"Malgun Gothic";
-    if ((ch >= 0x1f300 && ch <= 0x1faff) || (ch >= 0x1f1e6 && ch <= 0x1f1ff) ||
-        (ch >= 0x2600 && ch <= 0x27bf) || ch == 0xfe0f || ch == 0x200d)
+    if (ch >= 0xac00 && ch <= 0xd7a3)
+        return coverage.Has(static_cast<wchar_t>(ch)) ? NULL : L"Malgun Gothic";
+    if (ch >= 0x2600 && ch <= 0x27bf && !coverage.Has(static_cast<wchar_t>(ch)))
         return L"Segoe UI Emoji";
+    if ((ch >= 0x1f300 && ch <= 0x1faff) || (ch >= 0x1f1e6 && ch <= 0x1f1ff)) return L"Segoe UI Emoji";
     return NULL;
+}
 }
 
 /**
@@ -778,15 +863,29 @@ void CMarkdownUI::LayoutDocument(bool replace) {
             TxSendMessage(EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&part), NULL);
         }
     }
-    // 仅更新字形，不覆盖链接、字号、粗斜体或选区位置。
-    size_t pos = 0;
-    while (pos < document_.text.size()) {
+    // 回退只改字形，保留粗斜体、链接等属性。极长混排超过预算后交给原生字体链接。
+    FontCoverage body(style_.fontFamily), mono(style_.codeFont);
+    size_t pos = 0, blockIndex = 0, runIndex = 0;
+    // 单次设置格式可能触发全段重排，长段落按长度收紧预算。
+    unsigned remaining = document_.text.size() > 4096 ? 32 : 128;
+    while (remaining && pos < document_.text.size()) {
         const size_t start = pos;
-        const wchar_t* face = FallbackFace(document_.text, pos);
+        while (blockIndex < document_.blocks.size() && document_.blocks[blockIndex].end <= long(pos))
+            ++blockIndex;
+        while (runIndex < document_.runs.size() && document_.runs[runIndex].end <= long(pos))
+            ++runIndex;
+        const bool code = (blockIndex < document_.blocks.size() &&
+                           document_.blocks[blockIndex].kind == Kind::Code) ||
+            (runIndex < document_.runs.size() && document_.runs[runIndex].start <= long(pos) &&
+             (document_.runs[runIndex].flags & Mono));
+        FontCoverage& coverage = code ? mono : body;
+        const wchar_t* face = FallbackFace(document_.text, pos, coverage);
         if (!face) continue;
         while (pos < document_.text.size()) {
+            if (runIndex < document_.runs.size() &&
+                (document_.runs[runIndex].start == long(pos) || document_.runs[runIndex].end == long(pos))) break;
             size_t next = pos;
-            if (FallbackFace(document_.text, next) != face) break;
+            if (FallbackFace(document_.text, next, coverage) != face) break;
             pos = next;
         }
         CHARFORMAT2W fallback;
@@ -797,6 +896,7 @@ void CMarkdownUI::LayoutDocument(bool replace) {
         wcscpy_s(fallback.szFaceName, face);
         SetSel(static_cast<long>(start), static_cast<long>(pos));
         TxSendMessage(EM_SETCHARFORMAT, SCF_SELECTION, reinterpret_cast<LPARAM>(&fallback), NULL);
+        --remaining;
     }
     SetSel(selection);
     TxSendMessage(EM_SETSCROLLPOS, 0, reinterpret_cast<LPARAM>(&scroll), nullptr);

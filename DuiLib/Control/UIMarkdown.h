@@ -255,7 +255,10 @@ private:
     MarkdownStyle style_; ///< 当前实际生效的样式。
     LinkHandler onLink_; ///< 宿主处理链接点击的回调。
     ImageProvider provider_; ///< 只查询宿主图片缓存的回调。
-    std::map<long, std::shared_ptr<Gdiplus::Image>> images_; ///< 按段落起始位置持有图片。
+    typedef std::map<long, std::shared_ptr<Gdiplus::Image>> ImageMap;
+    unsigned imageRevision_; ///< 正文或图片提供器变更时递增，丢弃旧查询结果。
+    bool queryingImages_; ///< 正在查询图片，禁止回调递归刷新。
+    ImageMap images_; ///< 按段落起始位置持有图片。
     int width_; ///< 上次布局宽度，设备像素。
     int dpi_; ///< 窗口每英寸像素数。
     int dcDpi_; ///< 文本服务设备上下文每英寸像素数。

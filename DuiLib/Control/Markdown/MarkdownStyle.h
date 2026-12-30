@@ -4,11 +4,27 @@
 #include <string>
 
 namespace DuiLib {
-struct UILIB_API MarkdownStyle {
+// v100 的 /MT 宿主与 DLL 各有独立的堆。含可写字符串的值在使用方构造、复制并释放。
+struct MarkdownStyle {
     /**
      * @brief 使用舒展预设初始化全部样式值。
      */
-    MarkdownStyle();
+    MarkdownStyle()
+        : fontSize(16),
+          lineHeight(26),
+          paddingX(30),
+          paragraphGap(12),
+          fontFamily(L"Microsoft YaHei UI"),
+          codeFont(L"Consolas"),
+          color(0xff324155),
+          headingColor(0xff152639),
+          accent(0xff1261b9),
+          quoteBackground(0xffeef5ff),
+          codeBackground(0xfff1f4f8),
+          imageMaxHeight(480) {
+        const int sizes[] = {26, 19, 18, 17, 16, 16};
+        for (size_t i = 0; i < headings.size(); ++i) headings[i] = sizes[i];
+    }
 
     int fontSize; ///< 正文字号，逻辑像素。
     int lineHeight; ///< 正文行高，逻辑像素。
@@ -36,35 +52,29 @@ struct UILIB_API MarkdownStyle {
      *
      * @return 独立的样式副本。
      */
-    static MarkdownStyle PresetB();
+    static MarkdownStyle PresetB() {
+        MarkdownStyle s;
+        s.fontSize = 14;
+        s.lineHeight = 22;
+        s.paddingX = 20;
+        s.paragraphGap = 8;
+        const int sizes[] = {22, 17, 16, 15, 14, 14};
+        for (size_t i = 0; i < s.headings.size(); ++i) s.headings[i] = sizes[i];
+        s.accent = 0xff006f72;
+        s.quoteBackground = 0xffeef7f6;
+        s.codeBackground = 0xfff2f5f6;
+        return s;
+    }
 
     /**
      * @brief 检查样式能否应用。
      *
      * @return 所有数值和字体有效时为真。
      */
-    bool IsValid() const;
+    UILIB_API bool IsValid() const;
 };
 
 namespace Markdown {
 typedef std::map<std::wstring, std::wstring> Attributes;
-
-/**
- * @brief 将有限的样式字段叠加到副本上。
- *
- * @param fields 样式属性。
- * @param target 仅在成功后替换。
- * @return 所有属性合法时为真。
- */
-bool Overlay(const Attributes& fields, MarkdownStyle& target);
-
-/**
- * @brief 读取版本一的扁平样式表。
- *
- * @param json UTF-8 内容。
- * @param fields 仅成功时替换。
- * @return 语法、版本与字段类型是否正确。
- */
-bool ReadSheet(const std::string& json, Attributes& fields);
 }
 }

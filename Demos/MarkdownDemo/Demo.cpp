@@ -1,4 +1,5 @@
 ﻿#include "Sample.h"
+#include "Reader.h"
 #include "NoticeWindow.h"
 #include <commdlg.h>
 
@@ -94,8 +95,16 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
     {
         CPaintManagerUI manager;
         manager.Init(window);
-        auto view = Sample::Attach(manager);
-        if (!view) return 3;
+        auto view = new Sample::DemoReader;
+        view->SetName(L"doc");
+        view->SetBkColor(0xffffffff);
+        view->SetSmoothRendering(true);
+        view->SetAttribute(L"mdimagemaxheight",L"470");
+        DuiLib::CVerticalLayoutUI* root = new DuiLib::CVerticalLayoutUI;
+        root->Add(view);
+        if (!manager.AttachDialog(root)) return 3;
+        view->SetImageProvider(Sample::Picture);
+        if (!view->SetMarkdown(Sample::article)) return 3;
         view->SetLinkHandler([window](const std::wstring& url) {
             MessageBox(window, url.c_str(), L"宿主收到链接事件", MB_OK);
         });
@@ -107,7 +116,12 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
         } else if (wcscmp(command, L"--smoke") == 0) {
             RECT client = {};
             GetClientRect(window, &client);
+            client.bottom = 420;
             manager.GetRoot()->SetPos(client);
+            manager.GetRoot()->SetPos(client);
+            DuiLib::CScrollBarUI* rail = view->GetVerticalScrollBar();
+            if (!rail || !rail->IsVisible() || rail->GetShowButton1() || rail->GetShowButton2() ||
+                rail->GetPos().right != client.right - manager.GetDPIObj()->Scale(3)) return 12;
             if (!view->IsSmoothRendering()) return 6;
             SendMessage(window, WM_COMMAND, Smooth, 0);
             if (view->IsSmoothRendering()) return 7;

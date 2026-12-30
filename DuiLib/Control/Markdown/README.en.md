@@ -8,17 +8,19 @@ A read-only Markdown view for Unicode and ANSI Windows builds. MD4C parses UTF-1
 
 The [v100 demo](../../../Demos/MarkdownDemo/README.md) needs ATL, the Windows SDK and code page 936 for legacy sources. New C++ files use UTF-8 with BOM.
 
-Markdown is **on by default** in both Unicode and ANSI builds. Rebuild DuiLib and the host together, matching platform, runtime, character set, static/DLL mode and switch. The enabled DLL adds exports. Avoid binding by ordinal. Remove old extension sources, private registrations and duplicate MD4C builds when upgrading.
+Markdown is **on by default** in both Unicode and ANSI builds. Rebuild DuiLib and the host together, matching platform, runtime, character set, static/DLL mode and switch. The enabled DLL adds exports. Avoid binding by ordinal. Remove old extension sources, private registrations and duplicate MD4C builds when upgrading. The built-in factory takes precedence over custom XML callbacks. Rename an existing custom `<Markdown>` tag or disable this feature.
 
 - Visual Studio: build DuiLib/DuiLib.vcxproj as usual. To disable the control, pass `/p:DuiLibUseMarkdown=false` to MSBuild and define `DUILIB_USE_MARKDOWN=0` in the host. Alternatively import [Markdown.props](Markdown.props) in the host after project settings and before source items, with the same property. The property sheet sets the macro. The library project selects the sources.
-- CMake: use `-DDUILIB_USE_MARKDOWN=OFF` to disable it. The DuiLib target propagates the definition. A custom build may include [Markdown.cmake](Markdown.cmake) and call `duilib_configure_markdown(my_target "${dui}")` with the absolute DuiLib directory. Exclude UIMarkdown.cpp from any earlier glob.
+- CMake: use `-DDUILIB_USE_MARKDOWN=OFF` to disable it. Linking the DuiLib CMake target propagates the definition. Consumers linking a .lib path directly must set the matching macro themselves. A custom build may include [Markdown.cmake](Markdown.cmake) and call `duilib_configure_markdown(my_target "${dui}")` with the absolute DuiLib directory. Exclude UIMarkdown.cpp from any earlier glob.
 - Custom source lists: add Control/UIMarkdown.cpp, Control/Markdown/{MarkdownParser,MarkdownStyle}.cpp and 3rd/md4c/md4c.c once. Add 3rd to the include directories. Define `MD4C_USE_UTF16` and `md_parse=duilib_md4c_parse_utf16` on the parser and MD4C only. Compile md4c.c as C without a C++ precompiled header. Link GDI+. If disabled, omit all four files and set the macro to 0.
 
 ## Using the control
 
 Include `UIlib.h` and use the global factory as in [Sample.h](../../../Demos/MarkdownDemo/Sample.h). A worker can call `Markdown::Parse`. On success, pass the unmodified result to the UI thread for `view->SetParsedDocument(std::move(document))`. Keep all control calls on that thread.
 
-Use wide `SetMarkdown` even in ANSI builds. TCHAR input via SetText and XML attributes depends on the current code page. The Markdown control prefers Msftedit in ANSI mode. Common emoji and Hangul runs use Segoe UI Emoji and Malgun Gothic respectively. Actual coverage depends on RichEdit and installed fonts. Monochrome emoji are expected. Complex sequences and color are not guaranteed.
+Use wide `SetMarkdown` even in ANSI builds. TCHAR input via SetText and XML attributes depends on the current code page. The Markdown control prefers Msftedit in ANSI mode. Hangul and basic-plane symbols keep the body or code font when it covers the glyph. Missing glyphs use Malgun Gothic or Segoe UI Emoji. Common supplementary emoji use Segoe UI Emoji. The control limits explicit fallback to 128 ranges per layout, or 32 above 4096 UTF-16 units. RichEdit handles the rest. Actual coverage depends on RichEdit and installed fonts. Monochrome emoji are expected. Complex sequences and color are not guaranteed.
+
+Copy the current style by value before changing its font names. The caller owns the editable copy. Document text, blocks and runs are read-only views. Use a separate output object when parsing on a worker.
 
 With GDI+ initialized, call `view->SetFontFile(L"C:\\Fonts\\Reader.ttf", L"Reader")` with a trusted local absolute path and the actual family name. The control validates the family and registers the font in process memory. It accepts supported TTF, OTF and TTC files up to 64 MiB. A failed load leaves the previous selection intact. Each instance releases its registration on replacement, `ClearFontFile()` or destruction. The file family overrides the body family until cleared. Code and fallback fonts remain independent. XML `mdfontfamily` and JSON `fontFamily` accept names only.
 
@@ -44,7 +46,7 @@ if (view) {
 
 - `SetMarkdown` replaces the document on success. Pass an empty string to clear it. `SetText` also accepts Markdown. Direct RichEdit mutations such as `ReplaceSel` bypass the document model.
 - `SetLinkHandler` receives the raw target after a click. The host decides which targets to accept and how to handle them. Defer window destruction until the callback has returned.
-- `SetImageProvider` maps an identifier to a shared `Gdiplus::Image`. Return an empty pointer to display the alt text. The control does no fetching. Look up cached images synchronously, then call `RefreshImages` on the UI thread after an asynchronous load. Keep any backing stream alive for the lifetime of the image.
+- `SetImageProvider` maps an identifier to a shared `Gdiplus::Image`. Return an empty pointer to display the alt text. The control does no fetching. Keep the control alive throughout callbacks. Replacing the document or provider inside a lookup discards the old result and retries once. Further changes use the latest alt text until the next refresh. Look up cached images synchronously, then call `RefreshImages` on the UI thread after an asynchronous load. Keep any backing stream alive for the lifetime of the image.
 
 ## Rendering and limits
 

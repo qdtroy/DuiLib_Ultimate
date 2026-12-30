@@ -68,6 +68,7 @@
     <ClCompile Include="Demo.cpp" />
     <ClCompile Include="NoticeWindow.cpp" />
     <ClInclude Include="NoticeWindow.h" />
+    <ClInclude Include="Reader.h" />
     <ClInclude Include="Sample.h" />
     <None Include="theme.json" />
   </ItemGroup>

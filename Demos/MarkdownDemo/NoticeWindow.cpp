@@ -122,9 +122,10 @@ public:
         SetInset(inset);
         reader_->SetSmoothRendering(true);
         reader_->SetImageProvider(Picture);
-        // 链接只切换本地样文，在 RichEdit 处理完当前点击后再替换文档。
+        // 延后切文和浏览器确认，避免重入 RichEdit 的点击处理。
         reader_->SetLinkHandler([this](const std::wstring& url) {
-            if (url == L"demo:tips" && GetManager())
+            if (!GetManager() || QueueProjectLink(GetManager()->GetPaintWindow(), url)) return;
+            if (url == L"demo:tips")
                 ::PostMessage(GetManager()->GetPaintWindow(), openTips, 0, 0);
         });
         Add(reader_);
@@ -417,6 +418,7 @@ protected:
      */
     virtual LRESULT HandleMessage(UINT msg, WPARAM wp, LPARAM lp) {
         if (!panel_) return CWindowWnd::HandleMessage(msg,wp,lp);
+        if (msg == openProject) { ConfirmProjectLink(GetHWND()); return 0; }
         if (msg == openTips) { panel_->Select(1); return 0; }
         if (msg == WM_KEYDOWN && wp == VK_ESCAPE) { Close(); return 0; }
         if (msg == WM_LBUTTONDOWN || msg == WM_LBUTTONUP) {

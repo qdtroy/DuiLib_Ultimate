@@ -1,7 +1,38 @@
 ﻿#pragma once
 #include <UIlib.h>
+#include <shellapi.h>
 
 namespace Sample {
+static const UINT openProject = WM_APP + 42;
+static const wchar_t projectUrl[] = L"https://github.com/qdtroy/DuiLib_Ultimate";
+
+/**
+ * @brief 将固定网址的确认操作延后至文本服务处理完当前点击。
+ *
+ * @param owner 所属示例窗口。
+ * @param url Markdown 提供的链接目标。
+ * @return 目标属于此示例的外部链接时为真。
+ */
+inline bool QueueProjectLink(HWND owner, const std::wstring& url) {
+    if (url != projectUrl) return false;
+    if (owner) ::PostMessage(owner, openProject, 0, 0);
+    return true;
+}
+
+/**
+ * @brief 显示完整网址，仅在用户主动同意后交给系统浏览器。
+ *
+ * @param owner 用于显示确认及错误提示的窗口。
+ */
+inline void ConfirmProjectLink(HWND owner) {
+    const std::wstring prompt = std::wstring(L"使用默认浏览器打开以下网址？\n\n") + projectUrl;
+    if (::MessageBoxW(owner, prompt.c_str(), L"打开外部链接",
+                      MB_YESNO | MB_ICONQUESTION | MB_DEFBUTTON2) != IDYES) return;
+    const HINSTANCE result = ::ShellExecuteW(owner, L"open", projectUrl, NULL, NULL, SW_SHOWNORMAL);
+    if (reinterpret_cast<INT_PTR>(result) <= 32)
+        ::MessageBoxW(owner, L"无法打开默认浏览器。", L"Markdown", MB_OK | MB_ICONWARNING);
+}
+
 // 同一篇离线通知保留原文，便于核对窄字符宿主中的字体回退和区间定位。
 static const wchar_t multilingual[] =
     L"## 今晚的电影 · Movie night\n\n"
@@ -13,6 +44,7 @@ static const wchar_t multilingual[] =
     L"**한국어**　오늘 밤 8시에 함께 별을 봐요.\n\n"
     L"> 字幕 · Subtitles · 字幕設定 · 자막 설정\n\n"
     L"按 `S` 切换字幕，或查看[播放小技巧](demo:tips)。\n\n"
+    L"[DuiLib 项目主页 ↗](https://github.com/qdtroy/DuiLib_Ultimate)\n\n"
     L"![湖畔的第一束光](lake)\n\n"
     L"# 湖边放映指南\n\n"
     L"### 放映时间\n\n"
@@ -60,7 +92,8 @@ static const wchar_t article[] =
     L"- *自动同步* 与 ~~旧版地图~~\n"
     L"- 导入后可以继续查看轨迹。\n"
     L"\n"
-    L"![未找到地图缩略图](missing)\n";
+    L"![未找到地图缩略图](missing)\n\n"
+    L"[DuiLib 项目主页 ↗](https://github.com/qdtroy/DuiLib_Ultimate)\n";
 
 /**
  * @brief 生成离线示例插画，未知图片返回空指针。

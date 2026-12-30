@@ -23,6 +23,10 @@ static int Models() {
     Markdown::Document doc;
     CHECK(Markdown::Parse(Sample::article, doc));
     CHECK(doc.blocks.front().level == 1);
+    CHECK(!doc.runs.empty() && doc.runs.back().link == Sample::projectUrl);
+    CHECK(Sample::QueueProjectLink(NULL, doc.runs.back().link));
+    CHECK(!Sample::QueueProjectLink(NULL, L"demo:tips"));
+    CHECK(!Sample::QueueProjectLink(NULL, std::wstring(Sample::projectUrl) + L"/other"));
     CHECK(doc.text.find(L"1. 打开路线库") != std::wstring::npos);
     CHECK(doc.text.find(L"2. 点击离线保存") != std::wstring::npos);
     CHECK(doc.text.find(L"**") == std::wstring::npos);

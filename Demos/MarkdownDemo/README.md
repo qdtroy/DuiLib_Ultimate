@@ -1,6 +1,6 @@
 # MarkdownDemo
 
-在同一个 DuiLib 窗口中切换两种排版，或加载 [theme.json](theme.json) 预览自己的样式。点击菜单“平滑渲染：开 / 关”可对比同一段文字与图片的边缘。示例中的湖景由 GDI+ 在本地绘制。点击“路线库”会显示宿主收到的链接标识。
+在同一个 DuiLib 窗口中切换两种排版，或加载 [theme.json](theme.json) 预览自己的样式。点击菜单“平滑渲染：开 / 关”可对比同一段文字与图片的边缘。示例中的湖景由 GDI+ 在本地绘制。点击“路线库”会显示宿主收到的链接标识。主示例末尾与多语言通知中的“DuiLib 项目主页 ↗”展示 HTTPS 链接。示例只接受该固定网址，点击后先显示完整网址，默认选择“否”，确认后使用系统默认浏览器打开。控件本身只回调宿主。
 
 Try two layouts on the same document, then load [theme.json](theme.json) to change the typography and colors. Toggle the smoothing menu item to compare native and smoothed rendering without reflow. GDI+ draws the landscape locally. Click the route link to see the identifier passed to the host.
 
@@ -22,7 +22,7 @@ Open the notification menu to preview a light or dark window. Select an article,
 
 第四篇展示简繁中文、英文、日文和韩文，以及 emoji、标题、引用、列表、代码、图片与缺图回退。点击“播放小技巧”跳转到本地样文。表情效果取决于系统字体和 RichEdit，可能为单色。
 
-The fourth article includes five languages, emoji, headings, quotes, lists, code, artwork and an image fallback. Its link opens another local article. Emoji may be monochrome depending on RichEdit and installed fonts.
+The fourth article includes five languages, emoji, headings, quotes, lists, code, artwork and an image fallback. It includes a local article link and an HTTPS project link. Both demos ask for confirmation before opening the fixed project URL in the default browser. The control only calls the host handler. Emoji may be monochrome depending on RichEdit and installed fonts.
 
 | 浅色 / Light | 深色 / Dark |
 | --- | --- |

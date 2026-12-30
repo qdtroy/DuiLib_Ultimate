@@ -18,6 +18,7 @@ enum Command { Comfort = 1, Compact, Theme, Reset, Smooth, LightNotice, DarkNoti
  */
 LRESULT CALLBACK WindowProc(HWND window, UINT msg, WPARAM wp, LPARAM lp) {
     auto manager = reinterpret_cast<CPaintManagerUI*>(GetWindowLongPtr(window, GWLP_USERDATA));
+    if (msg == Sample::openProject) { Sample::ConfirmProjectLink(window); return 0; }
     if (msg == WM_DESTROY) { PostQuitMessage(0); return 0; }
     if (manager) {
         auto view = static_cast<CMarkdownUI*>(manager->FindControl(L"doc"));
@@ -106,6 +107,7 @@ int WINAPI wWinMain(HINSTANCE instance, HINSTANCE, PWSTR command, int show) {
         view->SetImageProvider(Sample::Picture);
         if (!view->SetMarkdown(Sample::article)) return 3;
         view->SetLinkHandler([window](const std::wstring& url) {
+            if (Sample::QueueProjectLink(window, url)) return;
             MessageBox(window, url.c_str(), L"宿主收到链接事件", MB_OK);
         });
         SetWindowLongPtr(window, GWLP_USERDATA, reinterpret_cast<LONG_PTR>(&manager));

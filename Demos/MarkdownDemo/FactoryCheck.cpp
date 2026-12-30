@@ -351,6 +351,12 @@ static int CheckReader(HWND window) {
     view->SetImageProvider(CMarkdownUI::ImageProvider());
     Markdown::Document doc;
     VERIFY_MD(Markdown::Parse(Sample::multilingual, doc));
+    bool project = false, tips = false;
+    for (size_t i = 0; i < doc.runs.size(); ++i) {
+        if (doc.runs[i].link == Sample::projectUrl) project = true;
+        if (doc.runs[i].link == L"demo:tips") tips = true;
+    }
+    VERIFY_MD(project && tips);
     VERIFY_MD(doc.text.find(L"一起看星星") != std::wstring::npos);
     VERIFY_MD(doc.text.find(L"今晚八點") != std::wstring::npos);
     VERIFY_MD(doc.text.find(L"under the stars") != std::wstring::npos);

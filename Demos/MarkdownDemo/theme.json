@@ -1,0 +1,12 @@
+{
+  "schema": 1,
+  "base": "A",
+  "fontSize": 18,
+  "lineHeight": 30,
+  "paddingX": 24,
+  "accent": "#6843AC",
+  "quoteBackground": "#F5F0FF",
+  "codeBackground": "#F4F3FA",
+  "h1": 28,
+  "h2": 22
+}

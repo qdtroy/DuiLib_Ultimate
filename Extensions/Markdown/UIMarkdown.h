@@ -1,0 +1,219 @@
+#pragma once
+#include "MarkdownParser.h"
+#include "MarkdownStyle.h"
+#include <functional>
+#include <memory>
+#include <optional>
+#include <UIlib.h>
+
+namespace DuiLib {
+class CMarkdownUI : public CRichEditUI {
+public:
+    using LinkHandler = std::function<void(const std::wstring&)>;
+    using ImageProvider = std::function<std::shared_ptr<Gdiplus::Image>(const std::wstring&)>;
+
+    /**
+     * @brief 创建只读多行控件并启用自动换行。
+     */
+    CMarkdownUI();
+
+    /**
+     * @brief 返回 XML 类名。
+     *
+     * @return Markdown 控件名。
+     */
+    LPCTSTR GetClass() const override;
+
+    /**
+     * @brief 初始化底层文本服务并加载可能预置的文档。
+     */
+    void DoInit() override;
+
+    /**
+     * @brief 解析并整体替换当前文档。
+     *
+     * @param source UTF-16 格式的 Markdown 正文。
+     * @return 解析成功时为真，失败保留原文。
+     */
+    bool SetMarkdown(const std::wstring& source);
+
+    /**
+     * @brief 通过通用文本入口更新 Markdown 排版模型。
+     *
+     * @param text Markdown 原文，空指针表示清空。
+     */
+    void SetText(LPCTSTR text) override;
+
+    /**
+     * @brief 读取当前生效的样式。
+     *
+     * @return 引用在控件销毁前有效。
+     */
+    const MarkdownStyle& GetMarkdownStyle() const;
+
+    /**
+     * @brief 设置优先级最高的完整 C++ 样式。
+     *
+     * @param style 显式覆盖的样式。
+     * @return 样式是否有效。
+     */
+    bool SetMarkdownStyle(const MarkdownStyle& style);
+
+    /**
+     * @brief 撤销 C++ 样式覆盖并重新合成其他样式。
+     */
+    void ClearMarkdownStyle();
+
+    /**
+     * @brief 原子应用独立样式表。
+     *
+     * @param json UTF-8 样式表，空字符串移除样式表。
+     * @return 解析校验成功时为真。
+     */
+    bool SetStyleSheet(const std::string& json);
+
+    /**
+     * @brief 从本地文件读取有限长度的独立样式表。
+     *
+     * @param path 宿主提供的文件名。
+     * @return 文件存在且有效时为真。
+     */
+    bool LoadStyleSheet(const std::wstring& path);
+
+    /**
+     * @brief 接收宿主提供的链接回调。
+     *
+     * @param handler 仅在同一链接按下并松开后调用。
+     */
+    void SetLinkHandler(LinkHandler handler);
+
+    /**
+     * @brief 安装同步图片查询回调并刷新图片。
+     *
+     * @param provider 宿主缓存查询，未命中时返回空指针。
+     */
+    void SetImageProvider(ImageProvider provider);
+
+    /**
+     * @brief 在宿主图片缓存更新后重新解析占位并保持选区。
+     */
+    void RefreshImages();
+
+    /**
+     * @brief 切换文字和图片的平滑绘制，不改变排版。
+     *
+     * @param enabled 是否启用平滑绘制。
+     */
+    void SetSmoothRendering(bool enabled);
+
+    /**
+     * @brief 查询平滑绘制配置。
+     *
+     * @return 启用时为真。
+     */
+    bool IsSmoothRendering() const;
+
+    /**
+     * @brief 绘制正文，无法使用平滑缓冲时回退到原生绘制。
+     *
+     * @param dc 目标设备上下文。
+     * @param paint 待刷新区域。
+     * @param stop 停止绘制的控件。
+     * @return 是否继续绘制。
+     */
+    bool DoPaint(HDC dc, const RECT& paint, CControlUI* stop) override;
+
+    /**
+     * @brief 处理 Markdown 专属属性并转发公共属性。
+     *
+     * @param name XML 属性名称。
+     * @param value XML 属性值。
+     */
+    void SetAttribute(LPCTSTR name, LPCTSTR value) override;
+
+    /**
+     * @brief 响应布局和 DPI 变化。
+     *
+     * @param rc 新的客户区坐标。
+     * @param invalidate 是否请求重绘。
+     */
+    void SetPos(RECT rc, bool invalidate = true) override;
+
+    /**
+     * @brief 先画引用、代码块背景与图片，再由文本服务绘制文字。
+     *
+     * @param dc 当前设备上下文。
+     */
+    void PaintBkColor(HDC dc) override;
+
+    /**
+     * @brief 处理原生链接通知并避免拖选误触。
+     *
+     * @param code RichEdit 通知类型。
+     * @param payload 通知附加信息。
+     */
+    void OnTxNotify(DWORD code, void* payload) override;
+
+private:
+    /**
+     * @brief 按预设、XML、样式表、显式覆盖合成最终样式。
+     *
+     * @return 组合是否合法。
+     */
+    bool ApplyStyle();
+
+    /**
+     * @brief 取得当前内容可用区域。
+     *
+     * @return 扣除边距和滚动条的设备像素矩形。
+     */
+    RECT ContentRect() const;
+
+    /**
+     * @brief 缩放逻辑像素。
+     *
+     * @param px 逻辑像素。
+     * @return 设备像素。
+     */
+    int Scale(int px) const;
+
+    /**
+     * @brief 计算原生文本排版单位。
+     *
+     * @param px 设备像素。
+     * @return 二十分之一磅数。
+     */
+    int Twips(int px) const;
+
+    /**
+     * @brief 按可用宽高等比缩放图片。
+     *
+     * @param image 宿主图片。
+     * @return 目标像素尺寸。
+     */
+    SIZE Fit(Gdiplus::Image& image) const;
+
+    /**
+     * @brief 重新排版并恢复原选区与滚动位置。
+     *
+     * @param replace 是否同时更新底层文字。
+     */
+    void LayoutDocument(bool replace);
+
+    Markdown::Document document_; ///< 当前文档和排版索引。
+    Markdown::Attributes xml_; ///< 控件级样式属性。
+    Markdown::Attributes sheet_; ///< 最近一次有效的样式表。
+    std::optional<MarkdownStyle> override_; ///< 宿主显式覆盖，可撤销。
+    MarkdownStyle style_; ///< 当前实际生效的样式。
+    LinkHandler onLink_; ///< 宿主处理链接点击的回调。
+    ImageProvider provider_; ///< 只查询宿主图片缓存的回调。
+    std::map<long, std::shared_ptr<Gdiplus::Image>> images_; ///< 按段落起始位置持有图片。
+    int width_ = 0; ///< 上次布局宽度，设备像素。
+    int dpi_ = 96; ///< 窗口每英寸像素数。
+    int dcDpi_ = 96; ///< 文本服务设备上下文每英寸像素数。
+    bool smooth_ = false; ///< 是否启用平滑绘制。
+    bool busy_ = false; ///< 防止格式更新期间递归重排。
+    long pressed_ = -1; ///< 按下链接的起点，负一表示未按下。
+    POINT down_{}; ///< 按下时的客户区坐标，设备像素。
+};
+}

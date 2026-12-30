@@ -1,0 +1,20 @@
+add_executable(MarkdownDemo WIN32 Demo.cpp)
+target_link_libraries(MarkdownDemo PRIVATE duilib_markdown)
+target_compile_options(MarkdownDemo PRIVATE /utf-8)
+add_custom_command(TARGET MarkdownDemo POST_BUILD
+    COMMAND "${CMAKE_COMMAND}" -E copy_if_different
+        "${CMAKE_CURRENT_SOURCE_DIR}/theme.json" "$<TARGET_FILE_DIR:MarkdownDemo>/theme.json"
+    VERBATIM)
+if(BUILD_TESTING)
+    add_test(NAME demo-smoke COMMAND MarkdownDemo --smoke)
+    add_executable(MarkdownCheck Check.cpp)
+    target_link_libraries(MarkdownCheck PRIVATE duilib_markdown)
+    target_compile_options(MarkdownCheck PRIVATE /utf-8)
+    add_test(NAME markdown COMMAND MarkdownCheck "${CMAKE_CURRENT_SOURCE_DIR}/theme.json")
+    foreach(probe IN ITEMS Baseline Core Full)
+        add_executable(Size${probe} Size.cpp)
+        target_link_libraries(Size${probe} PRIVATE duilib_markdown)
+        target_compile_definitions(Size${probe} PRIVATE PROBE_${probe})
+        target_compile_options(Size${probe} PRIVATE /utf-8)
+    endforeach()
+endif()
